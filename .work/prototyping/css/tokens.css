@@ -1,0 +1,205 @@
+/* ==========================================================================
+   SwallowMusic 原型 · 设计令牌（rev.3 橙噪 AIMP-Field）
+   来源：.work/prototyping/DESIGN.md §2（rev.3 AIMP2 经典皮肤）
+   令牌名与 DESIGN §2.2/§2.3/§2.4 表一一对应，便于第三步 NSGo 移植。
+   rev.3 变更：双主题＝两套金属材质（暗金属·橙 / 浅铝·橙）；屏区（LCD/LED/频谱/封面）
+   在任何材质下都是暗底；surface.base/raised、stroke.hairline、tint.bar、field.a/b 作废。
+   ========================================================================== */
+
+/* ---------- 2.2 金属灰阶（暗＝暗金属·橙） ---------- */
+:root[data-theme="dark"] {
+  --metal-0: #1B1C1E;   /* 外窗框、面板最暗边 */
+  --metal-1: #2A2C2E;   /* 面板渐变下端、屏底 */
+  --metal-2: #3A3D40;   /* 面板渐变上端（主体） */
+  --metal-3: #4E5257;   /* 凸起件：小方钮底、未激活 tab */
+  --metal-4: #6E7276;   /* 标题条受光面 */
+  --metal-5: #9D9D9F;   /* 顶部发丝高光（实测图 titlebar） */
+  --groove-bg: #222222;
+  --groove-in: #141517;
+  --bevel-hi: rgba(255, 255, 255, .22);
+  --bevel-lo: rgba(0, 0, 0, .45);
+  --list-bg: #262626;
+  --list-alt: #2E2E2E;
+  --list-sel: #4A4A4C;
+  --list-hover: #38383A;
+  --panel-grad: linear-gradient(180deg, var(--metal-2) 0%, #34373A 46%, var(--metal-1) 100%);
+  --title-grad: linear-gradient(180deg, var(--metal-4) 0%, var(--metal-2) 62%, var(--metal-1) 100%);
+  --win-shadow: 0 18px 46px rgba(0, 0, 0, .58), 0 2px 8px rgba(0, 0, 0, .5);
+  /* 面板上的文字（金属底 → 亮字） */
+  --text-primary: #E8EAEC;
+  --text-secondary: rgba(232, 234, 236, .68);
+  --text-tertiary: rgba(232, 234, 236, .42);
+  --icon-default: #B4B8BD;
+  --win-btn-close-hover: #C42B1C;
+}
+
+/* ---------- 2.2 金属灰阶（亮＝浅铝·橙；屏区仍暗） ---------- */
+:root[data-theme="light"] {
+  --metal-0: #9EA2A8;
+  --metal-1: #C2C5CA;
+  --metal-2: #D8DADE;
+  --metal-3: #E6E8EC;
+  --metal-4: #F2F3F6;
+  --metal-5: #FFFFFF;
+  --groove-bg: #A8ABB0;
+  --groove-in: #8E9196;
+  --bevel-hi: rgba(255, 255, 255, .9);
+  --bevel-lo: rgba(0, 0, 0, .28);
+  --list-bg: #EDEEF1;
+  --list-alt: #E3E5E9;
+  --list-sel: #C9CDD4;
+  --list-hover: #DDE0E5;
+  --panel-grad: linear-gradient(180deg, var(--metal-2) 0%, #CDD0D5 60%, var(--metal-1) 100%);
+  --title-grad: linear-gradient(180deg, var(--metal-4) 0%, var(--metal-2) 70%, var(--metal-1) 100%);
+  --win-shadow: 0 18px 46px rgba(40, 44, 52, .34), 0 2px 8px rgba(40, 44, 52, .22);
+  --text-primary: #23262B;
+  --text-secondary: rgba(35, 38, 43, .72);
+  --text-tertiary: rgba(35, 38, 43, .48);
+  --icon-default: #4A4F57;
+  --win-btn-close-hover: #C42B1C;
+}
+
+/* ---------- 2.3 橙色系（主强调，两套皮肤共用） ---------- */
+:root {
+  --orange-hi: #FEB068;      /* 圆钮顶高光、命中字符、LED 亮 */
+  --orange-base: #F0993C;    /* 圆钮主体、激活 tab、滚动条滑块 */
+  --orange-deep: #C8781E;    /* 圆钮下缘、按下态、进度已填 */
+  --orange-glow: rgba(240, 153, 60, .35);
+  --orange-dim: #7A4E1C;     /* 空槽位、停用橙 */
+  --btn-grad: linear-gradient(180deg, var(--orange-hi) 0%, var(--orange-base) 52%, var(--orange-deep) 100%);
+  --btn-grad-press: linear-gradient(180deg, var(--orange-deep) 0%, #A85F14 100%);
+}
+
+/* ---------- 2.4 显示屏色阶（任何材质下皆暗底，拟物皮肤物理逻辑） ---------- */
+:root {
+  --lcd-bg: #1A1D1A;
+  --lcd-in: #0D0F0D;
+  --led-on: #E6E8EA;
+  --led-dim: #3A3F42;
+  --led-green: #7FD08A;
+  --scr-txt: #D6DADD;
+  --scr-dim: rgba(214, 218, 221, .52);
+  --spec-1: #8A4A0C;
+  --spec-2: #D97B18;
+  --spec-3: #F0993C;
+  --spec-4: #FEB068;
+  --spec-5: #FFE6C4;
+}
+
+/* ---------- 状态色（沿用） ---------- */
+:root {
+  --state-danger: #E5534B;
+  --state-warn: #D9A441;
+  --state-danger-light: #C7443D;
+  --state-warn-light: #B57F1F;
+}
+:root[data-theme="light"] {
+  --state-danger: #C7443D;
+  --state-warn: #B57F1F;
+}
+
+/* ---------- 2.5 封面取色新落点（MMCQ 结果；field.a/b 铺底作废 🔴C4） ---------- */
+:root {
+  --accent: var(--orange-base);            /* H₀ 偏移后的频谱/强调色（默认固定橙） */
+  --accent-hi: var(--orange-hi);
+  --accent-soft: rgba(240, 153, 60, .22);
+  --stroke-focus: rgba(240, 153, 60, .55);
+  --cover-glow: none;                      /* 封面区四周 8px 内发光 α.20（field.glow 唯一落点） */
+  --title-glow: transparent;               /* 主面板标题条下沿 1px 发光线 */
+  --spec-shift: 0;                         /* 频谱色阶色相偏移（clamp ±18°） */
+  --row-dot: var(--orange-base);           /* palette[1..4] → 行首 ● 按专辑着色 */
+  --icon-active: var(--orange-hi);
+}
+
+/* ---------- 2.6 皮肤规格：圆角 / 尺寸 / 间距 ---------- */
+:root {
+  --r-win: 10px;         /* 外窗 */
+  --r-panel: 8px;        /* 面板 */
+  --r-screen: 4px;       /* 屏 */
+  --r-sq: 3px;           /* 小方钮 */
+  --r-tab: 9px;          /* tab */
+  --r-round: 999px;      /* 圆钮＝正圆 */
+  --r-mini: 14px;
+  --r-menu: 10px;
+  --r-toast: 4px;
+
+  --g-win: 6px;          /* 窗内 */
+  --g-panel: 6px;        /* 面板间隙 */
+  --g-in: 6px;           /* 面板内 */
+  --g-el: 2px;           /* 元素 2/4/8 */
+
+  --h-groove: 14px;      /* 音量轨 / 进度条高（内嵌 2px、两端圆） */
+  --w-scroll: 10px;      /* 滚动条宽 */
+  --btn-lg: 34px;        /* 主圆钮 */
+  --btn-md: 26px;        /* 次圆钮（mini 面板） */
+  --btn-sm: 20px;        /* 小圆钮 */
+  --btn-dot: 12px;       /* 圆点 */
+  --sq: 24px;            /* 小方钮 */
+  --sq-h: 20px;
+  --wctl: 22px;          /* 窗控 22×18 */
+  --h-wctl: 18px;
+
+  --row-item: 30px;      /* 条目（主 16 + 副 13） */
+  --row-tab: 20px;
+  --row-title: 22px;
+  --row-meta: 18px;
+  --row-foot: 36px;
+
+  --win-w: 396px;        /* 主面板 396×228 */
+  --main-h: 228px;
+  --list-h: 322px;
+
+  --hair: 1px;
+}
+
+/* ---------- 2.6 字号 / 字体 ---------- */
+:root {
+  --font: "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font-num: "SF Mono", "Menlo", "Consolas", "PingFang SC", monospace;
+  --fs-status: 11px;     /* 状态行 */
+  --fs-main: 12px;       /* 主行 */
+  --fs-sub: 10px;        /* 副行 */
+  --fs-led: 18px;        /* LED 主 18 / 副 11 */
+  --fs-led-sub: 11px;
+  --fs-screen: 10px;     /* 屏显 */
+  --fs-plate: 13px;      /* 铭牌 13/700 */
+  --fs-body: 12px;
+  --fs-micro: 10px;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-plate: 700;
+  --ls-plate: .6px;
+}
+/* 数字一律 tabular */
+:root { font-variant-numeric: tabular-nums; }
+
+/* ---------- 2.6 动效表 ---------- */
+:root {
+  --dur-instant: 120ms; --ease-instant: cubic-bezier(.25, .1, .25, 1);
+  --dur-fast: 180ms;    --ease-fast: cubic-bezier(.4, 0, .2, 1);
+  --dur-base: 240ms;    --ease-base: cubic-bezier(.32, .72, 0, 1);
+  --dur-spec: 33ms;     /* spec33 频谱帧（30fps） */
+  --dur-field: 900ms;   --ease-field: cubic-bezier(.4, 0, .2, 1);
+  --tick: 250ms;
+  --shift-max: 8px;     /* 皮肤件位移 ≤8px */
+}
+:root[data-motion="off"] {
+  --dur-instant: 1ms; --dur-fast: 1ms; --dur-base: 1ms; --dur-field: 1ms;
+}
+
+/* ---------- 阴影层级 L1–L3（沿用） ---------- */
+:root {
+  --shadow-l1: 0 1px 3px rgba(0, 0, 0, .3);
+  --shadow-l2: 0 4px 14px rgba(0, 0, 0, .4);
+  --shadow-l3: 0 18px 48px rgba(0, 0, 0, .5);
+}
+:root[data-theme="light"] {
+  --shadow-l1: 0 1px 3px rgba(20, 22, 26, .16);
+  --shadow-l2: 0 4px 14px rgba(20, 22, 26, .2);
+  --shadow-l3: 0 18px 48px rgba(20, 22, 26, .28);
+}
+
+/* ---------- 凹槽 / 凸起 通用件（拟物铁律①：禁扁平） ---------- */
+:root {
+  --groove: inset 0 2px 3px var(--groove-in), inset 0 -1px 0 var(--bevel-hi);
+  --raise: inset 0 1px 0 var(--bevel-hi), inset 0 -1px 0 var(--bevel-lo), 0 1px 2px rgba(0, 0, 0, .35);
+  --panel-edge: inset 0 1px 0 var(--bevel-hi), inset 0 0 0 1px rgba(0, 0, 0, .35), inset 0 -1px 0 var(--bevel-lo);
+}

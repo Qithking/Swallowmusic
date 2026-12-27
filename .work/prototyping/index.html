@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-os="macos" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwallowMusic 原型 · 橙噪 AIMP-Field（rev.3）</title>
+<!-- 纯静态原型：无运行时 CDN 依赖（离线 file:// 可开）。图标为内联 SVG path（js/icons.js）。 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%232A2C2E'/%3E%3Ccircle cx='12' cy='12' r='6' fill='%23F0993C'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ======================= 演示控制台（非应用 UI，仅原型舞台控制） ======================= -->
+<header class="console" id="console">
+  <div>
+    <div class="c-title">SwallowMusic · 第二步原型（rev.3 橙噪 AIMP-Field）</div>
+    <div class="c-sub">AIMP2 经典皮肤：双面板堆叠 396×228 ＋ 396×322 ｜ 设计依据 .work/prototyping/DESIGN.md rev.3 ｜ 需求依据 05 R01–R20 ｜ 宽度按档 356/396/440/520（演示 1×/1.25×/1.5×）</div>
+  </div>
+  <div class="c-sep"></div>
+  <div class="seg" id="segOs" role="group" aria-label="平台外壳">
+    <button type="button" data-os="macos" aria-pressed="true">macOS</button>
+    <button type="button" data-os="windows" aria-pressed="false">Windows</button>
+    <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+  </div>
+  <div class="seg" id="segTheme" role="group" aria-label="皮肤主题">
+    <button type="button" data-theme="system" aria-pressed="false">跟随系统</button>
+    <button type="button" data-theme="light" aria-pressed="false">浅铝·橙</button>
+    <button type="button" data-theme="dark" aria-pressed="true">暗金属·橙</button>
+  </div>
+  <div class="seg" id="segPage" role="group" aria-label="视图">
+    <button type="button" data-page="player" aria-pressed="true">列表面板</button>
+    <button type="button" data-page="settings" aria-pressed="false">设置视图</button>
+  </div>
+  <div class="seg" id="segScale" role="group" aria-label="窗口档位">
+    <button type="button" data-scale="1" aria-pressed="true">1×</button>
+    <button type="button" data-scale="1.25" aria-pressed="false">1.25×</button>
+    <button type="button" data-scale="1.5" aria-pressed="false">1.5×</button>
+  </div>
+  <button type="button" class="c-btn" id="btnPanelToggle">收起 / 恢复列表面板</button>
+  <button type="button" class="c-btn" id="btnLyricToggle">PLAYLIST ⇄ LYRICS</button>
+  <button type="button" class="c-btn" id="btnMini">打开 mini 面板</button>
+  <button type="button" class="c-btn" id="btnTrayMenu">托盘右键菜单</button>
+  <button type="button" class="c-btn" id="btnKeys">键盘快捷键</button>
+  <button type="button" class="c-btn" id="btnDrag">模拟拖文件入窗</button>
+  <button type="button" class="c-btn" id="btnBadDrag">拖入非法类型</button>
+  <button type="button" class="c-btn" id="btnScan">模拟扫描</button>
+  <button type="button" class="c-btn" id="btnInstance">模拟再次启动（R17）</button>
+  <button type="button" class="c-btn" id="btnOpenWith">模拟「打开方式」（R18）</button>
+  <button type="button" class="c-btn" id="btnResume">模拟续播提示（R19）</button>
+  <button type="button" class="c-btn" id="btnSleep">模拟睡眠定时到点（R20）</button>
+  <button type="button" class="c-btn" id="btnDevice">模拟设备拔出（R07）</button>
+  <button type="button" class="c-btn" id="btnEmpty">清空队列（空态演示）</button>
+  <button type="button" class="c-btn" id="btnRestore">恢复演示队列</button>
+  <button type="button" class="c-btn" id="btnField">取色详情</button>
+  <button type="button" class="c-btn" id="btnReset">重置演示数据</button>
+</header>
+
+<!-- ======================= 桌面舞台 ======================= -->
+<main class="stage" id="stage" data-os="macos">
+
+  <!-- macOS 系统菜单栏 / Linux GNOME 顶栏（演示） -->
+  <div class="sysbar" id="sysbar"></div>
+
+  <!-- Windows 任务栏（演示） -->
+  <div class="taskbar" id="taskbar" hidden>
+    <span class="tb-btn" id="tbStart"></span>
+    <span class="tb-btn" id="tbSearch"></span>
+    <button type="button" class="tb-btn running" id="tbApp" title="SwallowMusic"></button>
+    <span class="tb-spacer"></span>
+    <span class="tb-tray">
+      <button type="button" class="tb-btn" id="btnTrayLeft" title="SwallowMusic 托盘（左键＝mini 面板）"></button>
+      <button type="button" class="tb-btn" id="btnTrayRight" title="SwallowMusic 托盘（右键＝菜单）" style="width:22px"></button>
+      <span style="font-size:12px;color:#E8EAF0;opacity:.8" id="tbTime">12:45</span>
+    </span>
+  </div>
+
+  <!-- ============ 皮肤窗：双面板堆叠（主面板 396×228 ＋ 列表面板 396×322） ============ -->
+  <div class="winbox" id="winbox">
+  <section class="win" id="win" data-os="macos" data-panel="on" data-view="list">
+
+    <!-- ---------- 主面板 396×228（R02/R03/R04） ---------- -->
+    <div class="panel panel-main" id="panelMain">
+      <!-- 标题条 26：整条 WindowDrag，钮区排除 -->
+      <div class="titlebar" id="titlebar">
+        <span class="tb-sq" id="tbSq" title="皮肤菜单（装饰位）"></span>
+        <span class="tb-name" id="tbTitleText">SwallowMusic</span>
+        <span class="tb-flex"></span>
+        <span class="tb-scan" id="tbScan" hidden></span>
+        <div class="tb-traffic" id="tbTraffic">
+          <button type="button" class="tl red" id="tlClose" title="关闭（行为见 设置·播放）"></button>
+          <button type="button" class="tl yellow" id="tlMin" title="最小化到托盘"></button>
+          <button type="button" class="tl green" id="tlZoom" title="缩放"></button>
+        </div>
+        <div class="tb-actions" id="tbActions">
+          <button type="button" class="winbtn" id="btnWinMin" title="最小化"></button>
+          <button type="button" class="winbtn" id="btnWinZoom" title="缩放"></button>
+          <button type="button" class="winbtn close" id="btnWinClose" title="关闭"></button>
+        </div>
+      </div>
+
+      <!-- 状态行 22：lcd.bg 内嵌槽（码率/大小 ∷ 剩余 ∷ 艺术家 - 标题 marquee） -->
+      <div class="statusline lcd" id="statusline">
+        <span class="st-meta" id="stMeta">— kbps, — MB</span>
+        <span class="st-sep">∷</span>
+        <span class="st-time" id="stTime">00:00</span>
+        <span class="st-sep">∷</span>
+        <span class="mq" id="mqBox"><span class="mq-txt" id="mqText">未在播放</span></span>
+      </div>
+
+      <div class="main-body">
+        <!-- 左栏 44：LCD 小屏 + 4 小方钮 + 输出状态屏（R06） -->
+        <div class="rail">
+          <div class="lcd lcd-sr" id="lcdSr" title="实时协商码率 / 采样率（R06 ①）">
+            <span class="lrow"><i class="dd">∷</i><b id="lcdKbps">—</b><em>kbps</em></span>
+            <span class="lrow"><i class="dd">∷</i><b id="lcdKhz">—</b><em>kHz</em></span>
+          </div>
+          <div class="sq-grid">
+            <button type="button" class="sq" id="btnShuffle" data-fn="SH" title="随机播放（R04）"></button>
+            <button type="button" class="sq" id="btnRepeat" data-fn="⟳" title="列表循环（R04）"></button>
+            <button type="button" class="sq" id="btnMenuMain" data-fn="☰" title="菜单（队列 / 库）"></button>
+            <button type="button" class="sq" id="btnEject" data-fn="⏏" title="弹出＝清空队列（R05 ③）"></button>
+          </div>
+          <div class="lcd lcd-out" id="lcdOut" title="输出协商（R06 ① / R07）"></div>
+        </div>
+
+        <!-- 封面 / 视觉区 186×104（＋ 12 铭牌条）；频谱叠加右 1/3 -->
+        <div class="visual" id="visual">
+          <div class="cover" id="coverBox">
+            <img id="coverImg" alt="" draggable="false">
+            <canvas id="specCover" class="spec-overlay" width="62" height="104"></canvas>
+            <div class="cover-ph" id="coverPh"></div>
+          </div>
+          <div class="plate"><span id="plateAlbum">—</span><span class="pl-r" id="plateYear"></span></div>
+        </div>
+
+        <!-- 右栏 146：LED 点阵时钟 + 频谱 + 小方钮排 -->
+        <div class="cluster">
+          <div class="led-clock" id="ledClock" title="点击循环：已播 → 剩余 → 总时长 → 自动轮播（§4 LED）">
+            <canvas id="ledCanvas" width="146" height="34"></canvas>
+          </div>
+          <div class="spec-box"><canvas id="specMain" width="146" height="54"></canvas></div>
+          <div class="sq-row">
+            <button type="button" class="sq2" id="btnPower" title="⏻ 关闭＝隐藏到托盘（R11）"></button>
+            <button type="button" class="sq2" id="btnTop" title="▲ 置顶 / 弹出面板"></button>
+            <button type="button" class="sq2 dis" id="btnEq" title="EQ · 后续版本（🔴 C9）"></button>
+            <button type="button" class="sq2" id="btnMenu2" title="≡ 菜单"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 圆钮排 34：5×34 ＋ VOLUME 分段凹槽 -->
+      <div class="btnrow">
+        <button type="button" class="rbtn r34" id="btnPrev" title="上一曲（⌥←）"></button>
+        <button type="button" class="rbtn r34 big" id="btnPlay" data-state="paused" title="播放 / 暂停（空格）"></button>
+        <button type="button" class="rbtn r34" id="btnNext" title="下一曲（⌥→）"></button>
+        <button type="button" class="rbtn r34" id="btnStop" title="停止（■）"></button>
+        <button type="button" class="rbtn r34" id="btnEject2" title="⏏ 弹出＝清空队列"></button>
+        <button type="button" class="vol-label" id="volLabel" title="点击＝静音 / 恢复（M）">VOLUME</button>
+        <div class="vol-groove" id="volBar" role="slider" tabindex="0" aria-label="音量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+          <span class="vg-ticks" aria-hidden="true"></span>
+          <span class="vg-fill" id="volFill"></span>
+          <span class="vg-cap" id="volCap">62</span>
+        </div>
+      </div>
+
+      <!-- 进度条 14：24 格分段凹槽（R03 ②） -->
+      <div class="prog-row">
+        <div class="prog-groove" id="progress" role="slider" tabindex="0" aria-label="播放进度" aria-valuemin="0" aria-valuenow="0" aria-valuemax="100">
+          <span class="pg-ticks" aria-hidden="true"></span>
+          <span class="pg-fill" id="progressFill"></span>
+          <span class="pg-knob" id="progressKnob"></span>
+          <span class="pg-tip" id="progressTip">0:00</span>
+        </div>
+        <span class="prog-time" id="progTime">00:00 / 00:00</span>
+      </div>
+    </div>
+
+    <!-- ---------- 播放列表面板 396×322（含底部条；R01/R05/R08/R10/R13） ---------- -->
+    <div class="panel panel-list" id="panelList">
+      <!-- 标题行 22：MENU ▾ ｜ PLAYLIST ⇄ LYRICS ｜ CLOSE -->
+      <div class="l-head">
+        <button type="button" class="lh-btn" id="btnMenuList">MENU<span class="caret">▾</span></button>
+        <button type="button" class="lh-title" id="btnViewSwap" title="点击切换 PLAYLIST ⇄ LYRICS（R10）"><span id="lhTitle">PLAYLIST</span><span class="caret">▾</span></button>
+        <button type="button" class="lh-btn" id="btnPanelClose" title="CLOSE＝收起列表面板（396×228 小窗），底部条 » 恢复">CLOSE</button>
+      </div>
+
+      <!-- tab 行 20：Default（队列）／音乐库（R01）＋ 当前列表名装饰 -->
+      <div class="l-tabs" id="lTabs" role="tablist" aria-label="播放列表 / 音乐库">
+        <button type="button" role="tab" class="tab on" data-tab="queue" aria-selected="true">Default<span class="tab-x" title="清空队列（仅队列可清）">✕</span></button>
+        <button type="button" role="tab" class="tab" data-tab="library" aria-selected="false">音乐库</button>
+        <span class="tab-deco" id="tabDeco" title="第一期仅一条队列（澄清 14）；此处为「正在播放列表名」装饰位">♪ Default</span>
+      </div>
+
+      <!-- 汇总行 18 ＋ 4 枚排序键（R01 ②） -->
+      <div class="l-meta">
+        <span class="lm-sum" id="lmSum">00:00:00 · 0 · 0.00 MB</span>
+        <span class="lm-scan" id="lmScan" hidden></span>
+        <span class="lm-spacer"></span>
+        <button type="button" class="sortk" data-sort="track">时间</button>
+        <button type="button" class="sortk" data-sort="title">标题</button>
+        <button type="button" class="sortk" data-sort="dur">长度</button>
+        <button type="button" class="sortk" data-sort="bitrate">码率</button>
+      </div>
+
+      <!-- 内容区：列表 / 歌词 / 设置（方案 A 就地替换） -->
+      <div class="l-body" id="lBody">
+        <div class="l-rows scroll-skin" id="listBody" tabindex="0" aria-label="曲目列表" data-pane="list"></div>
+        <div class="l-lyric" id="lyricPane" data-pane="lyric">
+          <div class="lq-head" id="lqHead"></div>
+          <div class="lc-body" id="paneLyric"></div>
+          <div class="lc-fade up" aria-hidden="true"></div>
+          <div class="lc-fade down" aria-hidden="true"></div>
+        </div>
+        <div class="l-settings" id="settingsPane" data-pane="settings">
+          <nav class="set-nav" id="setNav" aria-label="设置分组"></nav>
+          <div class="set-body scroll-skin" id="setBody"></div>
+        </div>
+        <!-- 空态（皮肤小卡） -->
+        <div class="l-empty" id="emptyState">
+          <div class="empty-card">
+            <span id="emptyIcon"></span>
+            <div class="ec-title" id="emptyTitle">队列是空的</div>
+            <div class="ec-sub" id="emptySub">点 + 从音乐库添加，或把文件拖进来</div>
+            <button type="button" class="sbtn sbtn-primary" id="btnGoLibrary">切到音乐库</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部条 36：7 橙钮 ＋ 快速搜索 ＋ » -->
+      <div class="l-foot">
+        <button type="button" class="rbtn r20" id="btnAdd" title="+ 从音乐库加入队列（R05 ①）"></button>
+        <button type="button" class="rbtn r20" id="btnRemove" title="− 移出队列（R05 ④）"></button>
+        <button type="button" class="rbtn r20" id="btnMore" title="•• 更多操作"></button>
+        <span class="foot-sep"></span>
+        <button type="button" class="rbtn r20" id="btnUp" title="▲ 上移（R05 ②）"></button>
+        <button type="button" class="rbtn r20" id="btnDown" title="▼ 下移（R05 ②）"></button>
+        <span class="foot-sep"></span>
+        <button type="button" class="rbtn r20" id="btnFPrev" title="◀ 上一曲"></button>
+        <button type="button" class="rbtn r20" id="btnFStop" title="■ 停止"></button>
+        <button type="button" class="rbtn r20" id="btnFNext" title="▶ 下一曲"></button>
+        <label class="quick lcd" id="quickBox">
+          <span class="q-label" id="quickLabel">快速搜索</span>
+          <input type="search" id="quickInput" placeholder="快速搜索" autocomplete="off" aria-label="快速搜索">
+          <button type="button" class="q-x" id="quickClear" title="清空（Esc）" hidden>✕</button>
+        </label>
+        <span class="q-count" id="quickCount"></span>
+        <button type="button" class="rbtn r20" id="btnExpand" title="» 恢复 / 展开列表面板"></button>
+      </div>
+    </div>
+
+    <!-- Linux 无 StatusNotifier 退化：主窗顶 56px 悬浮 mini 条 -->
+    <div class="minibar" id="minibar" aria-label="mini 播控条（Linux 退化形态）"></div>
+    <!-- 拖文件入窗遮罩（整窗 inset 4，2px 橙虚线 r8） -->
+    <div class="drop" id="drop" aria-hidden="true"></div>
+    <!-- 列表右键菜单 -->
+    <div class="menu" id="ctxMenu" role="menu" aria-label="上下文菜单"></div>
+  </section>
+  </div>
+
+  <!-- mini 面板（macOS 菜单栏下拉 / Windows 托盘弹出 / Linux 状态栏弹出） -->
+  <div class="mini" id="mini" data-os="macos" role="dialog" aria-label="mini 播放面板"></div>
+  <!-- 托盘 / 菜单栏右键菜单（含睡眠定时子菜单 R20） -->
+  <div class="menu" id="trayMenu" role="menu" aria-label="托盘菜单"></div>
+
+  <!-- 主窗隐藏后的舞台占位（R11） -->
+  <div class="stage-note" id="stageNote">
+    <div id="stageNoteIcon"></div>
+    <div><b>主窗口已隐藏，音乐继续播放</b><br><span id="stageNoteText"></span></div>
+    <button type="button" class="mini-entry" id="btnShowMain"></button>
+    <button type="button" class="mini-entry" id="btnShowMini"></button>
+  </div>
+
+  <!-- 已「退出」后的舞台占位（R12 ④ / R11 退出） -->
+  <div class="stage-note" id="quitNote">
+    <div id="quitIcon"></div>
+    <div><b>进程已结束</b><br>托盘图标消失；播放停止。第三步由 NSGo 真正结束进程。</div>
+    <button type="button" class="mini-entry" id="btnRestart"></button>
+  </div>
+
+  <!-- toast（§4：右上皮肤小卡、≤4 条、4s 自消） -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</main>
+
+  <!-- 原型自检/演示坞（非应用 UI，可折叠） -->
+  <aside class="dock" id="dock">
+    <div class="keys-demo" id="keysPanel">
+      <div class="kd-h" id="kdHead"></div>
+      <div class="kd-list" id="kdList"></div>
+      <div class="kd-last" id="kdLast"></div>
+    </div>
+    <div class="keys-demo" id="fieldPanel"></div>
+  </aside>
+
+<!-- 模态对话框（模拟 NSGo 弹窗） -->
+<div class="modal-mask" id="modalMask"><div class="modal" id="modal"></div></div>
+
+<!-- 模拟拖入用的假文件条目（演示辅助，非应用 UI） -->
+<div class="sr" id="fakeFiles" aria-hidden="true">
+  <span data-name="现场专辑 · 夜色三层.flac" data-kind="audio">file</span>
+  <span data-name="Demo 母带.wav" data-kind="audio">file</span>
+  <span data-name="未收录曲目.aiff" data-kind="audio">file</span>
+  <span data-name="伴奏小样.opus" data-kind="audio">file</span>
+  <span data-name="readme.txt" data-kind="bad">file</span>
+  <span data-name="封面草稿.psd" data-kind="bad">file</span>
+</div>
+
+<script src="js/art.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/color.js"></script>
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/field.js"></script>
+<script src="js/spec.js"></script>
+<script src="js/led.js"></script>
+<script src="js/marquee.js"></script>
+<script src="js/player.js"></script>
+<script src="js/lyric.js"></script>
+<script src="js/toast.js"></script>
+<script src="js/menu.js"></script>
+<script src="js/sleep.js"></script>
+<script src="js/system.js"></script>
+<script src="js/keys.js"></script>
+<script src="js/dnd.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
