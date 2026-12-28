@@ -295,6 +295,24 @@ await T('频谱样式：柱顶峰值保持小点存在', async () => {
   const pk = await ev(() => { let n = 0; for (let i = 0; i < SW.spec.bars(); i++) if (SW.spec.peak(i) > SW.spec.val(i) + 0.02) n++; return [n, SW.spec.bars()]; });
   return (pk[0] >= 3) || 'peaks above bars=' + pk[0] + '/' + pk[1];
 });
+await T('v6.5 频谱浓度：柱体半透明且色阶青绿系（非实心深红），不抢前景视觉', async () => {
+  await ev(() => { SW.store.set({ settings: { spectrum: 'on', theme: 'light' } }); SW.system.applyTheme(); SW.player.playTrack('t03', { pos: 20, playing: true }); SW.player.play(); });
+  await wait(1000);
+  return await ev(() => {
+    const c = document.getElementById('specMain');
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let maxA = 0, opaque = 0, teal = 0, redish = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const a = d[i + 3]; if (a < 8) continue;
+      if (a > maxA) maxA = a;
+      if (a > 120) opaque++;
+      if (d[i + 1] > d[i] + 15 && d[i + 2] > d[i] + 10) teal++;
+      if (d[i] > d[i + 1] + 20) redish++;
+    }
+    return (maxA >= 12 && maxA <= 110 && opaque === 0 && teal > 200 && redish < 20) ||
+      'maxA=' + maxA + ' opaque=' + opaque + ' teal=' + teal + ' redish=' + redish;
+  });
+});
 await T('频谱启停：暂停＝冻结（柱高不变、帧继续），播放＝推进', async () => {
   await ev(() => SW.player.play()); await wait(900);
   const a = await ev(() => Array.from({ length: SW.spec.bars() }, (_, i) => +SW.spec.val(i).toFixed(4)));

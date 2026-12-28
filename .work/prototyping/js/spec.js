@@ -110,7 +110,7 @@
     if (!off) return STOPS;
     return STOPS.map((h) => {
       const c = hexToHsl(h);
-      const rgb = SW.color.hslToRgb(((c.h + off + 360) % 360) / 360, c.s, c.l);
+      const rgb = SW.color.hslToRgb((c.h + off + 360) % 360, c.s, c.l);
       return 'rgb(' + Math.round(rgb.r) + ',' + Math.round(rgb.g) + ',' + Math.round(rgb.b) + ')';
     });
   }
@@ -138,7 +138,6 @@
     const W = g.w, H = g.h, dpr = g.dpr;
     ctx.clearRect(0, 0, W, H);
     /* v6.2：频谱＝播放区域背景，不再铺不透明屏底；柱体半透明保证内容可读 */
-    ctx.globalAlpha = isLight() ? 0.14 : 0.22;  /* v6.4（14:07）：进一步压淡至氛围级 */
     const cols = shifted();
     const base = H - Math.round(1 * dpr);                          /* 基线上方为绘图区 */
     const areaH = base - Math.round(2 * dpr);
@@ -147,7 +146,7 @@
     /* 底部基线（TTPlayer 式 1px） */
     ctx.fillStyle = BASELINE();
     ctx.fillRect(0, base, W, Math.max(1, Math.round(1 * dpr)));
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = isLight() ? 0.14 : 0.22;  /* v6.4（14:07）：氛围级，柱体仅此透明度 */
     for (let i = 0; i < BARS; i++) {
       const v = Math.max(0, Math.min(1, vals[i]));
       const bh = Math.round(v * areaH);
@@ -160,7 +159,11 @@
         ctx.fillStyle = grad;
         ctx.fillRect(x, y, bw, bh);
       }
+    }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < BARS; i++) {
       /* 柱顶峰值保持小点 */
+      const x = Math.round(i * slot + (slot - bw) / 2);
       const pv = Math.max(0, Math.min(1, peaks[i]));
       const py = base - Math.round(pv * areaH);
       if (py < base - 1) {
