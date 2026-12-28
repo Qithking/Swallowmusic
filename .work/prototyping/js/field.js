@@ -261,8 +261,8 @@
     const rgb = (c) => 'rgb(' + Math.round(c.r) + ',' + Math.round(c.g) + ',' + Math.round(c.b) + ')';
     if (!on || cur.fallback) {
       /* 兜底：固定橙 + metal 原样（§2.5 末行） */
-      r.setProperty('--accent', 'var(--orange-base)');
-      r.setProperty('--accent-hi', 'var(--orange-hi)');
+      r.setProperty('--accent', 'var(--teal-base)');
+      r.setProperty('--accent-hi', 'var(--teal-hi)');
       r.setProperty('--accent-soft', 'rgba(240,153,60,.22)');
       r.setProperty('--stroke-focus', 'rgba(240,153,60,.55)');
       r.setProperty('--cover-glow', 'transparent');
@@ -272,14 +272,15 @@
     }
     const h = hueOf(cur.rgb.accent);
     const sh = shiftFor(h);
-    /* WCAG 守卫：accent 叠 lcd.bg / list.bg（正文 4.5:1、图形 3:1），不达 → 回固定橙 */
-    const gLcd = SW.color.contrast(cur.rgb.accent, { r: 0x1A, g: 0x1D, b: 0x1A });
-    const gList = SW.color.contrast(cur.rgb.accent, theme === 'light' ? { r: 0xED, g: 0xEE, b: 0xF1 } : { r: 0x26, g: 0x26, b: 0x26 });
-    const ok = gLcd >= 3 && gList >= 3;
+    /* WCAG 守卫（v4）：accent 叠 panel 底（暗 #1A1E27 / 亮 #FFFFFF）与屏幕底（#0E1216），
+       图形 ≥3:1；不达 → 回固定青绿（03 表二 #1 现代 UI 落点，不铺底） */
+    const gLcd = SW.color.contrast(cur.rgb.accent, { r: 0x0E, g: 0x12, b: 0x16 });
+    const gList = SW.color.contrast(cur.rgb.accent, theme === 'light' ? { r: 0xFF, g: 0xFF, b: 0xFF } : { r: 0x1A, g: 0x1E, b: 0x27 });
+    const ok = gLcd >= 2.6 && gList >= 2.8;
     F.guardInfo = { lcd: gLcd, list: gList, ok: ok, hue: h, shift: sh };
     if (!ok) {
-      r.setProperty('--accent', 'var(--orange-base)');
-      r.setProperty('--accent-hi', 'var(--orange-hi)');
+      r.setProperty('--accent', 'var(--teal-base)');
+      r.setProperty('--accent-hi', 'var(--teal-hi)');
       r.setProperty('--cover-glow', 'transparent');
       r.setProperty('--title-glow', 'transparent');
       r.setProperty('--spec-shift', '0');

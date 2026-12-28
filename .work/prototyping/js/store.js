@@ -4,7 +4,7 @@
 */
 (function () {
   const SW = (window.SW = window.SW || {});
-  const KEY = 'swallowmusic.prototype.v3';
+  const KEY = 'swallowmusic.prototype.v4';
 
   const DEFAULTS = {
     settings: {
@@ -34,6 +34,7 @@
       setGroup: 'appearance',
       libView: 'queue',         // queue（Default tab）| library（音乐库 tab）
       panelOpen: true,          // 列表面板显隐（CLOSE/»，§3.5 窄态）
+      lyricOpen: true,          // 歌词秀独立副面板显隐（03 表二 #5 · 17:47 确认，R14 持久化）
       scale: 1,                 // 窗口档位 1 / 1.25 / 1.5（§3.5 宽度按档）
       alwaysOnTop: false,
       search: '',
@@ -71,7 +72,7 @@
     colorCache: {},            // 封面摘要 → 五令牌（§2.2 步 8）
     field: null,               // 当前生效令牌
     fieldPrev: null,           // 上一首令牌（防闪变 ② 沿用上一首色）
-    windowSize: { w: 396, h: 560 }
+    windowSize: { w: 420, h: 660 }
   };
 
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -89,15 +90,15 @@
   try { saved = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { saved = null; }
   /* 设置损坏 → 用默认值且不崩溃（R13 ③） */
   if (saved && (typeof saved !== 'object' || Array.isArray(saved) || !saved.settings || !saved.play)) saved = null;
-  /* rev.1/rev.2 → rev.3 迁移：皮肤布局换代，旧窗口尺寸/页面态作废（保留设置项本身） */
+  /* 旧 rev → v4 迁移：布局换代（rev.3 双栏皮肤 → v4 上下双面板），
+     旧窗口尺寸/页面态作废（保留设置项本身） */
   if (saved) {
-    if (saved.rev !== 3) {
+    if (saved.rev !== 4) {
       delete saved.windowSize;
       if (saved.ui) { delete saved.ui.page; }
-      if (saved.settings) { delete saved.settings.rowDensity; }
-      saved.rev = 3;
+      saved.rev = 4;
     }
-    if (saved.windowSize && saved.windowSize.w < 356) saved.windowSize = null;
+    if (saved.windowSize && (saved.windowSize.w < 400 || saved.windowSize.h < 520)) saved.windowSize = null;
   }
 
   const initial = merge(DEFAULTS.settings === undefined ? {} : { settings: DEFAULTS.settings, ui: DEFAULTS.ui, queue: DEFAULTS.queue, play: DEFAULTS.play, persist: DEFAULTS.persist, colorCache: {}, field: null, fieldPrev: null, windowSize: DEFAULTS.windowSize }, saved || {});
@@ -156,14 +157,14 @@
     state.persist = { trackId: state.play.trackId, pos: state.play.pos, mode: state.play.mode, volume: state.play.volume };
     try {
       localStorage.setItem(KEY, JSON.stringify({
-        rev: 3,
+        rev: 4,
         settings: state.settings,
         queue: state.queue,
         play: { mode: state.play.mode, volume: state.play.volume, muted: state.play.muted, lastVol: state.play.lastVol },
         persist: { trackId: state.play.trackId, pos: state.play.pos, mode: state.play.mode, volume: state.play.volume },
         colorCache: state.colorCache,
         windowSize: state.windowSize,
-        ui: { os: state.ui.os, page: state.ui.page, setGroup: state.ui.setGroup, libView: state.ui.libView, panelOpen: state.ui.panelOpen, scale: state.ui.scale }
+        ui: { os: state.ui.os, page: state.ui.page, setGroup: state.ui.setGroup, libView: state.ui.libView, panelOpen: state.ui.panelOpen, lyricOpen: state.ui.lyricOpen, scale: state.ui.scale }
       }));
     } catch (e) { /* file:// 下部分浏览器禁 storage，忽略即可 */ }
   }

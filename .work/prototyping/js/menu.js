@@ -149,14 +149,14 @@
     const s = SW.store.get();
     const items = [
       { label: s.ui.libView === 'queue' ? '切到音乐库' : '切到队列（Default）', icon: 'list-music', run: () => { SW.store.set({ ui: { libView: s.ui.libView === 'queue' ? 'library' : 'queue' } }); SW.ui.renderList(); } },
-      { label: 'PLAYLIST ⇄ LYRICS', icon: 'text-cursor', disabled: s.ui.page === 'settings', run: () => SW.ui.swapListLyric() },
-      { label: '应用设置', icon: 'settings', run: () => SW.ui.goto(s.ui.page === 'settings' ? 'player' : 'settings') },
+      { label: '歌词秀面板', icon: 'align-left', checked: SW.store.get().ui.lyricOpen !== false, run: () => SW.ui.toggleLyricPanel() },
+      { label: '设置…', icon: 'settings', run: () => SW.ui.openSettings() },
       { sep: true },
       { label: '添加文件夹…', icon: 'folder-plus', run: () => SW.library.startScan() },
       { label: '重新扫描', icon: 'refresh-cw', run: () => SW.library.startScan() },
       { label: '睡眠定时', icon: 'timer', sub: M.sleepItems() },
       { sep: true },
-      { label: s.ui.panelOpen === false ? '恢复列表面板' : '收起列表面板（CLOSE）', icon: 'panel-bottom', run: () => SW.ui.togglePanel() },
+      { label: s.ui.panelOpen === false ? '恢复列表面板（F2）' : '收起列表面板（F2）', icon: s.ui.panelOpen === false ? 'chevrons-right' : 'panel-bottom', run: () => SW.ui.togglePanel() },
       { label: '打开 mini 面板', icon: 'audio-waveform', run: () => SW.system.openMini() },
       { sep: true },
       { label: '清空队列', icon: 'list-x', danger: true, disabled: !s.queue.length, run: () => SW.ui.confirmClear() }

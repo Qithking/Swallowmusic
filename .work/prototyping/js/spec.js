@@ -1,30 +1,66 @@
-/* SwallowMusic 原型 · 频谱引擎（rev.3 §4 频谱动画 / R02 核心）
-   - 数据：真实播放无解码 FFT → 原型用**模拟伪包络**（按曲目 bitrate/BPM 生成，固定种子可复现）
-   - 渲染：**单个 Canvas** 一次绘 32 柱，30fps（spec33），主窗隐藏即停帧（R11 ②）
-   - 柱升快落慢（1.0 / 0.62 每帧）、峰值线 600ms 回落、无信号 1.5s 衰减
-   - 色阶：spec.1→5 五档；封面 MMCQ H₀ → 色相偏移 clamp ±18°（§2.5 新落点；H₀ 落橙区 15–45° 不偏移）
-   - 两块屏共用同一帧数据：主面板 32 柱 / 封面叠加 12 柱
+/* SwallowMusic 原型 · 频谱引擎（v4 · TTPlayer 式，03 表二 #3 于 17:47 补充确认）
+   样式三要素（参考千千静听/TTPlayer 频谱）：
+     ① 密集细柱：柱宽 1–2px、间隙 ≈ 柱宽，根数按面板实宽自适应（44–96 根，恒 ≥40）
+     ② 底部基线：1px 横贯基线（--led-dim 同值），柱从基线上方起画
+     ③ 柱顶峰值保持小点：到顶后停留 600ms，再以重力回落（回落动画）
+   启停：随播放启停 —— 播放中推进包络；**暂停＝冻结**（柱高与峰值点原地停住，不归零、不掉帧）
+   三态（F1 / 设置·外观）：on 常开（暂停冻结）· play 仅播放时绘制 · off 清屏停帧
+   数据：真实播放无解码 FFT → 原型用**模拟伪包络**（按曲目 bitrate/BPM 生成，固定种子可复现）
+   渲染：单个 Canvas，30fps（spec33）；主窗隐藏即停帧（R11 ②）
+   色阶：spec.1→5 五档；封面 MMCQ H₀ → 色相偏移 clamp ±18°（§2.5；H₀ 落橙区 15–45° 不偏移）
 */
 (function () {
   const SW = (window.SW = window.SW || {});
   const X = (SW.spec = {});
 
-  const BARS = 32;
   const FRAME = 1000 / 30;            // spec33
+  const RISE = 1.0;                   // 升快
   const FALL = 0.62;                  // 落慢
-  const PEAK_HOLD = 600;              // 峰值线 600ms 回落
+  const PEAK_HOLD = 600;              // 峰值点停留 600ms
+  const PEAK_FALL = 0.028;            // 峰值点回落步长（重力感）
+  const BASELINE = 'rgba(230,234,240,.68)';   // 底部基线（TTPlayer 式亮线）
+  const PEAKDOT = 'rgba(236,240,246,.85)';    // 柱顶峰值保持小点
+  const SLOT = 4.4;                   // 每柱占位（CSS px）：细柱 + 小间隙
+  const BAR_MAX = 2;                  // 细柱上限 2px
+  const BAR_MIN = 1;                  // 细柱下限 1px
+  const N_MIN = 44;                   // 「约 40+ 根」下限
+  const N_MAX = 96;                   // 上限（避免过密糊成一片）
+
   let raf = 0;
   let last = 0;
   let seed = 0;                       // 当前曲目种子（固定可复现）
   let bpm = 120;
-  const vals = new Float32Array(BARS);
-  const peaks = new Float32Array(BARS);
-  const peakAt = new Float64Array(BARS);
-  let decay = 0;                      // 无信号衰减计时
+  let BARS = N_MIN;
+  let vals = new Float32Array(BARS);
+  let peaks = new Float32Array(BARS);
+  let peakAt = new Float64Array(BARS);
   let frames = 0;                     // 自检可观测
+  let frozen = false;                 // 自检可观测：暂停冻结中
+  let barW = 2;                       // 自检可观测：当前柱宽（CSS px）
+
   X.frames = () => frames;
   X.running = () => !!raf;
   X.bars = () => BARS;
+  X.barW = () => barW;
+  X.frozen = () => frozen;
+  X.level = () => Math.max.apply(null, Array.from(vals));   /* 当前最大柱高（0–1） */
+  X.val = (i) => vals[i] || 0;
+  X.peak = (i) => peaks[i] || 0;
+
+  function setBars(n) {
+    if (n === BARS && vals.length === n) return;
+    const oldV = vals, oldP = peaks, oldT = peakAt;
+    BARS = n;
+    vals = new Float32Array(n);
+    peaks = new Float32Array(n);
+    peakAt = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = Math.min(i, oldV.length - 1);
+      vals[i] = k >= 0 ? oldV[k] : 0;
+      peaks[i] = oldP.length && k >= 0 ? oldP[k] : 0;
+      peakAt[i] = oldT.length && k >= 0 ? oldT[k] : 0;
+    }
+  }
 
   /* 固定 LCG：同一曲目 → 同一包络（可复现） */
   function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
@@ -34,43 +70,38 @@
     return (h >>> 0) % 2147483647;
   }
 
-  /* 每柱相位/幅度（按 bitrate 提能量、BPM 定脉动） */
-  let phase = new Float32Array(BARS), amp = new Float32Array(BARS), wob = new Float32Array(BARS);
+  /* 每柱相位/幅度（按 bitrate 提能量、BPM 定脉动；低频段更满 = 对数分箱近似） */
+  let phase = new Float32Array(N_MAX), amp = new Float32Array(N_MAX), wob = new Float32Array(N_MAX);
   X.setTrack = function (t) {
-    seed = seedFor((t ? t.id + t.file : 'idle') + '|v3');
+    seed = seedFor((t ? t.id + t.file : 'idle') + '|v4');
     bpm = t ? 92 + (Math.abs(seedFor(t.file)) % 76) : 100;
-    const energy = t ? Math.min(1, 0.45 + (t.bitrate || 160) / 520) : 0.3;
-    for (let i = 0; i < BARS; i++) {
+    const energy = t ? Math.min(1, 0.45 + (t.kbps || t.bitrate || 160) / 520) : 0.3;
+    for (let i = 0; i < N_MAX; i++) {
       phase[i] = rnd() * 6.283;
-      amp[i] = energy * (0.35 + rnd() * 0.65) * (1 - i / (BARS * 1.5));   // 低频段更满（对数分箱近似）
+      amp[i] = energy * (0.35 + rnd() * 0.65) * (1 - i / (N_MAX * 1.6));
       wob[i] = 0.5 + rnd();
     }
   };
 
-  /* 一帧数据推进（升快落慢 + 峰值回落 + 无信号 1.5s 衰减） */
+  /* 一帧数据推进（升快落慢 + 峰值保持回落）；暂停 → 直接返回＝冻结当前画面 */
   X.step = function (now) {
     const s = SW.store.get();
     const playing = !!s.play.playing && s.settings.spectrum !== 'off';
+    frozen = !playing;
+    if (!playing) return;                                   /* 暂停冻结（03 表二 #3 补充） */
     const beat = (now / 1000) * (bpm / 60) * Math.PI * 2;
-    if (!playing) {
-      decay += FRAME;
-      const k = decay > 1500 ? 0 : Math.pow(FALL, 1);          // 1.5s 后归零
-      for (let i = 0; i < BARS; i++) { vals[i] = Math.max(0, vals[i] * FALL - (decay > 1500 ? 0.02 : 0) * k); }
-    } else {
-      decay = 0;
-      for (let i = 0; i < BARS; i++) {
-        const env = 0.5 + 0.5 * Math.sin(beat * wob[i] + phase[i]);
-        const hi = 0.55 + 0.45 * Math.sin(beat * 2.7 + phase[i] * 1.7);
-        const target = Math.max(0, Math.min(1, amp[i] * (env * 0.72 + hi * 0.28) + rnd() * 0.06));
-        vals[i] = target > vals[i] ? vals[i] + (target - vals[i]) * 1.0 : vals[i] + (target - vals[i]) * FALL;   // 升 1.0 / 落 0.62
-        if (vals[i] >= peaks[i]) { peaks[i] = vals[i]; peakAt[i] = now; }
-        else if (now - peakAt[i] > PEAK_HOLD) peaks[i] = Math.max(vals[i], peaks[i] - 0.02);                      // 600ms 后回落
-      }
+    for (let i = 0; i < BARS; i++) {
+      const env = 0.5 + 0.5 * Math.sin(beat * wob[i] + phase[i]);
+      const hi = 0.55 + 0.45 * Math.sin(beat * 2.7 + phase[i] * 1.7);
+      const target = Math.max(0, Math.min(1, amp[i] * (env * 0.72 + hi * 0.28) + rnd() * 0.06));
+      vals[i] = target > vals[i] ? vals[i] + (target - vals[i]) * RISE : vals[i] + (target - vals[i]) * FALL;
+      if (vals[i] >= peaks[i]) { peaks[i] = vals[i]; peakAt[i] = now; }
+      else if (now - peakAt[i] > PEAK_HOLD) peaks[i] = Math.max(vals[i], peaks[i] - PEAK_FALL);   /* 600ms 后回落 */
     }
   };
 
   /* 色阶：spec.1→5，H₀ 偏移 ±18°（§2.5） */
-  const STOPS = ['#8A4A0C', '#D97B18', '#F0993C', '#FEB068', '#FFE6C4'];
+  const STOPS = ['#0C4A3F', '#177A66', '#2F9E8F', '#5FD9C6', '#C9F5EC'];   /* v4 青绿阶 */
   function shifted() {
     const off = SW.field && SW.field.specShift ? SW.field.specShift() : 0;
     if (!off) return STOPS;
@@ -85,33 +116,62 @@
     return SW.color.rgbToHsl(r * 255, g * 255, b * 255);
   }
 
-  function paint(cv, from, to, opts) {
-    if (!cv) return;
+  /* 画布按容器实际尺寸 + DPR 复位（窗口可缩放 → 柱数随之变化） */
+  function fit(cv) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.max(1, cv.clientWidth || 320);
+    const ch = Math.max(1, cv.clientHeight || 56);
+    const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const n = Math.max(N_MIN, Math.min(N_MAX, Math.round(cw / SLOT)));
+    setBars(n);
+    barW = Math.max(BAR_MIN, Math.min(BAR_MAX, Math.floor((cw / n) * 0.58)));
+    return { w: w, h: h, dpr: dpr };
+  }
+
+  function paintMain(cv) {
+    const g = fit(cv);
     const ctx = cv.getContext('2d');
-    const w = cv.width, h = cv.height;
-    ctx.clearRect(0, 0, w, h);
-    /* 屏底（§2.4 lcd.bg 暗底，任何主题皆暗） */
-    ctx.fillStyle = opts.screenBg || '#15181a';
-    ctx.fillRect(0, 0, w, h);
-    if (opts.grid) { ctx.fillStyle = 'rgba(255,255,255,.03)'; for (let y = h - 10; y > 0; y -= 10) ctx.fillRect(0, y, w, 1); }
+    const W = g.w, H = g.h, dpr = g.dpr;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0E1216'; ctx.fillRect(0, 0, W, H);            /* 屏底（任何主题皆暗） */
     const cols = shifted();
-    const n = to - from;
-    const bw = opts.barW, gap = opts.gap, x0 = opts.x0;
-    for (let i = from, k = 0; i < to; i++, k++) {
+    const base = H - Math.round(1 * dpr);                          /* 基线上方为绘图区 */
+    const areaH = base - Math.round(2 * dpr);
+    const slot = W / BARS;
+    const bw = Math.max(1, Math.round(barW * dpr));
+    /* 底部基线（TTPlayer 式 1px） */
+    ctx.fillStyle = BASELINE;
+    ctx.fillRect(0, base, W, Math.max(1, Math.round(1 * dpr)));
+    for (let i = 0; i < BARS; i++) {
       const v = Math.max(0, Math.min(1, vals[i]));
-      const bh = Math.round(v * (h - 2));
-      const x = x0 + k * (bw + gap);
-      const y = h - 1 - bh;
-      const g = ctx.createLinearGradient(0, h - 1, 0, y);
-      g.addColorStop(0, cols[0]); g.addColorStop(0.45, cols[1]); g.addColorStop(0.72, cols[2]); g.addColorStop(0.92, cols[3]); g.addColorStop(1, cols[4]);
-      ctx.fillStyle = g;
-      ctx.fillRect(x, y, bw, bh);
-      if (opts.peaks) {                                        /* 峰值线 1px led.dim */
-        const py = h - 1 - Math.round(peaks[i] * (h - 2));
-        ctx.fillStyle = 'rgba(230,232,234,.55)';
-        ctx.fillRect(x, py, bw, 1);
+      const bh = Math.round(v * areaH);
+      const x = Math.round(i * slot + (slot - bw) / 2);
+      const y = base - bh;
+      if (bh > 0) {
+        const grad = ctx.createLinearGradient(0, base, 0, base - areaH);
+        grad.addColorStop(0, cols[0]); grad.addColorStop(0.45, cols[1]);
+        grad.addColorStop(0.72, cols[2]); grad.addColorStop(0.9, cols[3]); grad.addColorStop(1, cols[4]);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, bw, bh);
+      }
+      /* 柱顶峰值保持小点 */
+      const pv = Math.max(0, Math.min(1, peaks[i]));
+      const py = base - Math.round(pv * areaH);
+      if (py < base - 1) {
+        ctx.fillStyle = PEAKDOT;
+        ctx.fillRect(x, py, bw, Math.max(1, Math.round(dpr)));
       }
     }
+  }
+
+  function clearMain(cv) {
+    const ctx = cv.getContext('2d');
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#0E1216'; ctx.fillRect(0, 0, cv.width, cv.height);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    ctx.fillStyle = BASELINE;
+    ctx.fillRect(0, cv.height - Math.round(1 * dpr), cv.width, Math.max(1, Math.round(1 * dpr)));
   }
 
   function frame(now) {
@@ -122,33 +182,11 @@
     X.step(now);
     const st = SW.store.get();
     const mode = st.settings.spectrum;                         // on / off / play
-    const off = mode === 'off' || (mode === 'play' && !st.play.playing);
     const main = document.getElementById('specMain');
-    const cov = document.getElementById('specCover');
-    if (off) {
-      if (main) { const c = main.getContext('2d'); c.clearRect(0, 0, main.width, main.height); c.fillStyle = '#15181a'; c.fillRect(0, 0, main.width, main.height); }
-      if (cov) { const c = cov.getContext('2d'); c.clearRect(0, 0, cov.width, cov.height); }
-      return;
-    }
-    const s = st.settings;
-    if (main) paint(main, 0, BARS, { barW: 3, gap: 1, x0: 3, peaks: true, grid: true });
-    /* 封面叠加右 1/3：12 柱（取中段能量），半透明底让封面透出 */
-    if (cov) {
-      const ctx = cov.getContext('2d');
-      ctx.clearRect(0, 0, cov.width, cov.height);
-      const cols = shifted();
-      const n = 12, bw = 3, gap = 2, x0 = 4;
-      for (let k = 0; k < n; k++) {
-        const v = Math.max(0, Math.min(1, vals[Math.floor(k * BARS / n)]));
-        const bh = Math.round(v * (cov.height - 6));
-        const g = ctx.createLinearGradient(0, cov.height - 3, 0, cov.height - 3 - bh);
-        g.addColorStop(0, cols[1]); g.addColorStop(0.7, cols[2]); g.addColorStop(1, cols[4]);
-        ctx.globalAlpha = 0.92;
-        ctx.fillStyle = g;
-        ctx.fillRect(x0 + k * (bw + gap), cov.height - 3 - bh, bw, bh);
-        ctx.globalAlpha = 1;
-      }
-    }
+    if (!main) return;
+    if (mode === 'off') { clearMain(main); return; }
+    if (mode === 'play' && !st.play.playing) { clearMain(main); return; }
+    paintMain(main);
   }
 
   X.start = function () {
@@ -161,9 +199,14 @@
     if (!raf) return;
     cancelAnimationFrame(raf);
     raf = 0;
-    [document.getElementById('specMain'), document.getElementById('specCover')].forEach((cv) => {
-      if (!cv) return;
-      cv.width = cv.width;                                     // 清空并释放位图内容
-    });
+    const main = document.getElementById('specMain');
+    if (main) main.width = main.width;
+  };
+  /* 供自检：立即绘制一帧（不依赖 rAF） */
+  X.paintOnce = function () {
+    const main = document.getElementById('specMain');
+    if (!main) return;
+    if (SW.store.get().settings.spectrum === 'off') { clearMain(main); return; }
+    paintMain(main);
   };
 })();

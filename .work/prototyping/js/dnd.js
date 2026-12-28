@@ -74,14 +74,23 @@
     const id = 'x' + (SW.LIB.length + 1) + '_' + Math.random().toString(36).slice(2, 6);
     const title = stripExt(name);
     const noTag = /^(track|audio|untitled|未知|未命名)/i.test(title);
+    const dur = 150 + Math.floor(Math.random() * 160);
+    const fmt = EXT_FMT[ext] || 'MP3';
+    const sr = SR[ext] || 44100;
+    const bits = ext === 'flac' || ext === 'wav' ? 24 : 16;
+    /* 与 data.js 同源推导：无损按采样率/位深近似，有损按格式基准（R09 元数据） */
+    const LOSSY = { MP3: 192, AAC: 256, OGG: 141, Opus: 128 };
+    const kbps = LOSSY[fmt] != null ? LOSSY[fmt] + (id.charCodeAt(1) % 5) * 3 : Math.round(sr / 1000 * bits * 2 * 0.56);
     SW.LIB.push({
       id: id,
       title: noTag ? '' : title,
       artist: '', album: '', year: 0, track: 0,
-      dur: 150 + Math.floor(Math.random() * 160),
-      fmt: EXT_FMT[ext] || 'MP3',
-      sr: SR[ext] || 44100,
-      bits: ext === 'flac' || ext === 'wav' ? 24 : 16,
+      dur: dur,
+      fmt: fmt,
+      sr: sr,
+      bits: bits,
+      kbps: kbps,
+      size: +(kbps * dur / 8 / 1000).toFixed(2),   /* MB：徽标 tooltip / 元数据弹窗需要 */
       art: null,                                  /* 拖入的新曲目无内嵌封面 → 占位图（R09） */
       file: name,
       noTag: noTag

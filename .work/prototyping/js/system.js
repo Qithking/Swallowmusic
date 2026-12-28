@@ -62,7 +62,7 @@
     document.getElementById('stageNote').classList.toggle('on', !v);
     document.getElementById('quitNote').classList.remove('on');
     /* R11 ②：隐藏主窗后停止主界面渲染（此处停 250ms tick 的界面刷新，播放内核继续） */
-    if (!v) { SW.ui.stopPaintLoop(); SW.toast('主窗口已隐藏，播放继续（渲染资源已释放）', 'info'); }
+    if (!v) { SW.ui.stopPaintLoop(); SW.spec.stop(); SW.led.stop(); SW.marquee.stop(); SW.toast('主窗口已隐藏，播放继续（频谱/LED 已停帧，渲染资源已释放 R11 ②）', 'info'); }
     else SW.ui.startPaintLoop();
     SW.ui.renderChrome();
   };
@@ -106,6 +106,8 @@
     }
     store.persist();
     Y.closeMini();
+    SW.ui.stopPaintLoop();
+    SW.spec.stop(); SW.led.stop(); SW.marquee.stop();
     store.set({ quit: true });
     SW.menu.close();
     document.getElementById('win').hidden = true;
@@ -119,6 +121,7 @@
   /* ---------------- mini 面板 / 托盘 ---------------- */
   Y.openMini = function () {
     const os = store.get().ui.os;
+    Y.miniOpenedAt = Date.now();      /* 同一次点击不应立刻触发「失焦即关」（R11 tray 行为） */
     store.set({ ui: { miniOpen: true } });
     SW.ui.renderMini();
     SW.ui.placeMini();
@@ -193,6 +196,8 @@
   /* 设备切换：当前曲目从原进度续播（R07 ③） */
   Y.changeDevice = function (id) {
     store.set({ settings: { device: id } });
+    const dev = SW.DEVICES.find((d) => d.id === id) || SW.DEVICES[0];
+    SW.toast('输出设备已切换：' + dev.name.split('（')[0] + '（R07 ① 需重开输出）', 'info', 3600);
     SW.ui.renderSettings();
     SW.ui.renderAudioStatus();
     SW.ui.toastResume();

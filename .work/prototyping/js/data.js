@@ -105,7 +105,7 @@
     { id: 'h7', action: '快退 5 秒', key: '←', mac: '←', sys: true, sysNote: '系统媒体键同效' },
     { id: 'h8', action: '静音 / 恢复', key: 'M', mac: 'M', sys: false },
     { id: 'h9', action: '播放模式循环', key: 'Ctrl+Shift+M', mac: '⌘⇧M', sys: true, sysNote: '已被系统占用（演示冲突 R16 ③）' },
-    { id: 'h10', action: 'PLAYLIST ⇄ LYRICS', key: 'L', mac: 'L', sys: false },
+    { id: 'h10', action: '歌词秀面板 显示/隐藏', key: 'L', mac: 'L', sys: false },
     { id: 'h11', action: '频谱 开/仅播放/关', key: 'F1', mac: 'F1', sys: false },
     { id: 'h12', action: '列表面板显隐（CLOSE/»）', key: 'F2', mac: 'F2', sys: false },
     { id: 'h13', action: '聚焦快速搜索', key: 'Ctrl+F', mac: '⌘F', sys: false },

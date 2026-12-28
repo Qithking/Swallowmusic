@@ -116,6 +116,12 @@
       '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
     'panel-right':
       '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+    'panel-right-close':
+      '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/><path d="m13 15 3-3-3-3"/>',
+    'panel-bottom':
+      '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+    'panel-top':
+      '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>',
     settings:
       '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     'file-question':
@@ -123,7 +129,10 @@
     /* rev.3 皮肤件（§5 图标清单：▶‖■◀◀▶▶▲⏏SH⟳⏻≡＋−▼•） */
     stop: '<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
     eject: '<path d="M12 4 4.5 13.5h15Z"/><rect x="4.5" y="16" width="15" height="3.2" rx="1"/>',
-    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>'
+    menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+    mic:
+      '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
+    'align-left': '<path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/>',
   };
   const FILLED = { play: 1, pause: 1, 'volume-2': 0, disc: 0 };
 
