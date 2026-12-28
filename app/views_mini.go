@@ -147,7 +147,7 @@ func miniView(cx *core.Scope, st *state) core.Node {
 	modeBtn := base.Button{
 		TestID: "miniMode",
 		OnPress: func(core.PressEvent) {
-			st.mode.Set((st.mode.GetUntracked() + 1) % len(fakeModes))
+			setMode(st, (st.mode.GetUntracked()+1)%len(fakeModes))
 		},
 		StyleFunc: func() core.Style {
 			s := core.Style{
@@ -185,7 +185,7 @@ func miniView(cx *core.Scope, st *state) core.Node {
 	volIcon := base.Button{
 		TestID: "miniVolIcon",
 		OnPress: func(core.PressEvent) {
-			st.muted.Set(!st.muted.GetUntracked())
+			toggleMute(st)
 		},
 		Style: core.Style{
 			Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 999,

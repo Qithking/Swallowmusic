@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"swallowmusic/internal/storage"
 )
 
 // fakeTrack 是原型 js/data.js 的静态假曲目（P3-2R 只做队列视图的 7 首）。
@@ -123,12 +126,76 @@ func queueTotalSize() float64 {
 	return total
 }
 
-func queueSummary() (string, string) {
-	return fmt.Sprintf("%d首 · %s", len(queueTracks), sumDur(queueTotalDur())),
-		fmtSize(queueTotalSize()) + "MB"
+// queueSummary 汇总行：N首 · 总时长 / 总体积（读真队列视图模型）。
+func queueSummary(list []fakeTrack) (string, string) {
+	total, size := 0, 0.0
+	for _, t := range list {
+		total += t.Dur
+		size += t.SizeMB
+	}
+	return fmt.Sprintf("%d首 · %s", len(list), sumDur(total)), fmtSize(size) + "MB"
 }
 
 // metaLine 是条目副行：专辑 · 采样率, 码率, 体积。
 func metaLine(t fakeTrack) string {
 	return fmt.Sprintf("%s · %s kHz, %d kbps, %s MB", t.Album, khz(t.SR), t.Kbps, fmtSize(t.SizeMB))
+}
+
+// displayFmt 库格式码 → 徽标显示名（对齐原型大小写）。
+func displayFmt(format string) string {
+	switch strings.ToLower(format) {
+	case "flac":
+		return "FLAC"
+	case "ogg":
+		return "OGG"
+	case "alac":
+		return "ALAC"
+	case "opus":
+		return "Opus"
+	case "aac":
+		return "AAC"
+	case "mp3":
+		return "MP3"
+	case "wav":
+		return "WAV"
+	case "aiff":
+		return "AIFF"
+	}
+	return strings.ToUpper(format)
+}
+
+// formatColor 格式 → 徽标色（对齐原型 formatColor 采样；0=弱文本无描边）。
+func formatColor(format string) uint32 {
+	switch strings.ToLower(format) {
+	case "flac", "aac":
+		return 0x3564A2
+	case "ogg":
+		return 0x4B8B5B
+	case "alac":
+		return 0x86463C
+	case "opus":
+		return 0x39949D
+	case "mp3":
+		return 0xB57F1F
+	}
+	return 0
+}
+
+// viewTrack 把库曲目转为队列视图模型（含徽标色、当前标记）。
+func viewTrack(t storage.Track, current bool) fakeTrack {
+	return fakeTrack{
+		ID:          strconv.FormatInt(t.ID, 10),
+		Title:       t.Title,
+		Artist:      t.Artist,
+		Album:       t.Album,
+		Year:        int(t.Year),
+		Dur:         int(t.DurationMS / 1000),
+		Fmt:         displayFmt(t.Format),
+		SR:          int(t.SampleRate),
+		Kbps:        int(t.BitrateKbps),
+		SizeMB:      float64(t.SizeBytes) / 1e6,
+		File:        filepath.Base(t.Path),
+		BadgeColor:  formatColor(t.Format),
+		CurrentSong: current,
+	}
 }

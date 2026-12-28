@@ -33,7 +33,8 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			paths := droppedPaths(uris)
 			st.dropped.Set(paths)
 			if len(paths) > 0 {
-				publishFake(cx, st, baseName(paths[0]))
+				st.intakeFiles(paths)
+				st.syncFromPlayer()
 			}
 		},
 		Children: []core.Node{
@@ -538,7 +539,7 @@ func nowCtrl(st *state) core.Node {
 		}
 		return fakeModes[m].Icon()
 	}, 30, 14, false, func() {
-		st.mode.Set((st.mode.GetUntracked() + 1) % len(fakeModes))
+		setMode(st, (st.mode.GetUntracked()+1)%len(fakeModes))
 	})
 
 	volFill := core.View{
@@ -580,7 +581,7 @@ func nowCtrl(st *state) core.Node {
 					base.Button{
 						TestID: "btnVolIcon",
 						OnPress: func(core.PressEvent) {
-							st.muted.Set(!st.muted.GetUntracked())
+							toggleMute(st)
 						},
 						Style: core.Style{
 							Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 6,
@@ -662,7 +663,7 @@ func panelList(cx *core.Scope, st *state) core.Node {
 			Padding:    core.Edges{Top: 9, Right: 12, Bottom: 10, Left: 12},
 		},
 		Children: []core.Node{
-			tabsRow(),
+			tabsRow(st),
 			listHead(),
 			listBody(cx, st),
 			listTools(cx, st),
@@ -671,7 +672,7 @@ func panelList(cx *core.Scope, st *state) core.Node {
 }
 
 // tabsRow 是「我的收藏 / 音乐库 / 播放队列」+ 右侧汇总（7首 · 00:31:04 · 584.81MB）。
-func tabsRow() core.Node {
+func tabsRow(st *state) core.Node {
 	tab := func(testID, label string, on bool) core.Node {
 		s := core.Style{
 			Height: core.Pt(26), Padding: core.Edges{Left: 11, Right: 11}, CornerRadius: 999,
@@ -694,7 +695,7 @@ func tabsRow() core.Node {
 			},
 		}
 	}
-	sum, size := queueSummary()
+	sum, size := queueSummary(st.queue.Get())
 	return core.View{
 		TestID: "tabs",
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26)},
@@ -744,8 +745,9 @@ func listHead() core.Node {
 
 // listBody 是带边框的曲目滚动区 + 隐藏空态卡。
 func listBody(cx *core.Scope, st *state) core.Node {
-	rows := make([]core.Node, 0, len(queueTracks))
-	for i, t := range queueTracks {
+	list := st.queue.Get()
+	rows := make([]core.Node, 0, len(list))
+	for i, t := range list {
 		rows = append(rows, queueRow(t, i))
 	}
 	return core.View{

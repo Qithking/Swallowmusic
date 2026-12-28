@@ -28,6 +28,8 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 
 	"swallowmusic/internal/audio"
+	"swallowmusic/internal/library"
+	"swallowmusic/internal/player"
 	"swallowmusic/internal/storage"
 )
 
@@ -80,6 +82,10 @@ type state struct {
 	settings *desktop.Window
 	hotkv    *desktop.HotKey
 
+	ps    *player.Service           // 播放内核（4-A.5 接线）
+	ls    *library.Service          // 音乐库扫描
+	queue *core.Signal[[]fakeTrack] // 队列视图模型（真库曲目渲染）
+
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
 
@@ -130,12 +136,22 @@ func App(app *core.Scope, st *state) {
 	st.lastCmd = core.NewSignal(app, "无")
 	st.devices = core.NewSignal(app, "枚举中…")
 	st.dbInfo = core.NewSignal(app, "初始化中…")
+	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
 
-	// R14 骨架：打开平台数据目录下的 swallowmusic.db 并建十张表。
-	go func() {
-		info := openStorage(st.dataDir)
-		app.Post(func() { st.dbInfo.Set(info) })
-	}()
+	// R14：打开平台数据目录下的库并建表，恢复/播种播放状态（同步，首帧即有数据）。
+	info := openStorage(st.dataDir)
+	st.dbInfo.Set(info)
+	if db != nil {
+		st.ps = player.New(db)
+		st.ls = library.NewService(db)
+		if err := st.ps.Boot(); err != nil {
+			fmt.Fprintf(os.Stderr, "[R14] 恢复播放状态: %v\n", err)
+		}
+		if st.ps.Len() == 0 {
+			st.seedDemo() // 空库：载入演示队列（对齐定稿 R02）
+		}
+		st.syncFromPlayer()
+	}
 
 	// V4 兜底路径：NSGo purego 枚举（打包版实际用的就是这条）。
 	devs := audio.Devices(app)
@@ -319,7 +335,14 @@ func App(app *core.Scope, st *state) {
 		if app.Disposed() {
 			return
 		}
-		if st.playing.GetUntracked() {
+		if st.ps != nil {
+			if st.ps.Playing() {
+				st.frame.Update(func(n int) int { return n + 1 })
+				_ = st.ps.Tick(250 * time.Millisecond)
+				st.syncFromPlayer()
+				publishNowPlaying(app, st)
+			}
+		} else if st.playing.GetUntracked() {
 			st.frame.Update(func(n int) int { return n + 1 })
 			total := st.total.GetUntracked()
 			if total <= 0 {
@@ -351,7 +374,16 @@ func visibleFrame(cx *core.Scope) core.Bounds {
 
 // setPlaying 切播放态并刷新系统播控。
 func setPlaying(st *state, on bool) {
-	st.playing.Set(on)
+	if st.ps != nil {
+		if on {
+			_ = st.ps.Play()
+		} else {
+			_ = st.ps.Pause()
+		}
+		st.syncFromPlayer()
+	} else {
+		st.playing.Set(on)
+	}
 	publishNowPlaying(st.scope, st)
 }
 
@@ -377,7 +409,27 @@ func showSettings(st *state) {
 	}
 }
 
-// applyTrack 把队列第 i 首（取模）写入当前曲目状态并重置进度。
+// nextTrack / prevTrack 优先走播放内核，无内核时回退演示队列。
+func nextTrack(st *state) {
+	if st.ps != nil {
+		_ = st.ps.Next()
+		st.syncFromPlayer()
+		publishNowPlaying(st.scope, st)
+		return
+	}
+	applyTrack(st, currentTrackIndex(st)+1)
+}
+func prevTrack(st *state) {
+	if st.ps != nil {
+		_ = st.ps.Prev()
+		st.syncFromPlayer()
+		publishNowPlaying(st.scope, st)
+		return
+	}
+	applyTrack(st, currentTrackIndex(st)-1)
+}
+
+// applyTrack 把演示队列第 i 首写入状态并重置进度（回退路径）。
 func applyTrack(st *state, i int) {
 	if len(queueTracks) == 0 {
 		return
@@ -392,10 +444,6 @@ func applyTrack(st *state, i int) {
 	st.elapsed.Set(0)
 	publishNowPlaying(st.scope, st)
 }
-
-// nextTrack / prevTrack 在假队列中切换上一首 / 下一首（静态骨架不重排列表）。
-func nextTrack(st *state) { applyTrack(st, currentTrackIndex(st)+1) }
-func prevTrack(st *state) { applyTrack(st, currentTrackIndex(st)-1) }
 
 func currentTrackIndex(st *state) int {
 	title := st.title.GetUntracked()
@@ -528,4 +576,171 @@ func shortHome(p string) string {
 		}
 	}
 	return p
+}
+
+// queueEqual 队列视图相等（长度 + 每项 ID/当前标记）。
+func queueEqual(a, b []fakeTrack) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].CurrentSong != b[i].CurrentSong {
+			return false
+		}
+	}
+	return true
+}
+
+// modeIndex/modeName 内核模式 ↔ fakeModes 下标。
+func modeIndex(m string) int {
+	switch m {
+	case player.Repeat:
+		return 1
+	case player.One:
+		return 2
+	case player.Shuffle:
+		return 3
+	default:
+		return 0
+	}
+}
+
+func modeName(i int) string {
+	switch i {
+	case 1:
+		return player.Repeat
+	case 2:
+		return player.One
+	case 3:
+		return player.Shuffle
+	default:
+		return player.Order
+	}
+}
+
+// seedDemo 空库时把演示队列写入 storage 并入队播放（对齐定稿 R02）。
+func (st *state) seedDemo() {
+	if st.ps == nil || db == nil {
+		return
+	}
+	tr := storage.NewTrackRepo(db)
+	ts := make([]storage.Track, 0, len(queueTracks))
+	for _, f := range queueTracks {
+		ts = append(ts, storage.Track{
+			Path: filepath.Join("/demo", f.File), Title: f.Title, Artist: f.Artist, Album: f.Album,
+			Year: int64(f.Year), DurationMS: int64(f.Dur) * 1000, Format: strings.ToLower(f.Fmt),
+			SampleRate: int64(f.SR), BitrateKbps: int64(f.Kbps), SizeBytes: int64(f.SizeMB * 1e6),
+		})
+	}
+	if _, _, err := tr.UpsertBatch(ts); err != nil {
+		return
+	}
+	_ = st.ps.SetQueue(idsByPaths(tr, ts))
+	_ = st.ps.Play()
+}
+
+// idsByPaths 按 path 从库取回 id（保持入参顺序）。
+func idsByPaths(tr *storage.TrackRepo, ts []storage.Track) []int64 {
+	list, err := tr.Query(storage.QuerySpec{View: storage.ViewLibrary})
+	if err != nil {
+		return nil
+	}
+	byPath := make(map[string]int64, len(list))
+	for _, x := range list {
+		byPath[x.Path] = x.ID
+	}
+	ids := make([]int64, 0, len(ts))
+	for _, t := range ts {
+		if id, ok := byPath[t.Path]; ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// intakeFiles 扫描拖入文件入库并入队（R05 拖拽入口）。
+func (st *state) intakeFiles(paths []string) {
+	if st.ps == nil || db == nil {
+		return
+	}
+	tr := storage.NewTrackRepo(db)
+	var ts []storage.Track
+	for _, p := range paths {
+		m, err := library.Scan(p)
+		if err != nil {
+			continue
+		}
+		ts = append(ts, storage.Track{
+			Path: filepath.Clean(p), Title: m.Title, Artist: m.Artist, Album: m.Album,
+			Year: int64(m.Year), DurationMS: m.DurationMS, Format: m.Format,
+			SampleRate: m.SampleRate, BitDepth: m.BitDepth, BitrateKbps: m.BitrateKbps,
+			SizeBytes: m.SizeBytes, CoverKind: m.CoverKind, CoverHash: m.CoverHash,
+			LyricState: m.LyricState, MTimeMS: m.MTimeMS, IndexedAt: time.Now().UnixMilli(),
+		})
+	}
+	if len(ts) == 0 {
+		return
+	}
+	if _, _, err := tr.UpsertBatch(ts); err != nil {
+		return
+	}
+	_ = st.ps.Enqueue(idsByPaths(tr, ts))
+	if !st.ps.Playing() {
+		_ = st.ps.Play()
+	}
+}
+
+// syncFromPlayer 把内核状态同步到界面 signal。
+func (st *state) syncFromPlayer() {
+	if st.ps == nil {
+		return
+	}
+	st.playing.Set(st.ps.Playing())
+	st.mode.Set(modeIndex(st.ps.Mode()))
+	st.muted.Set(st.ps.Muted())
+	st.elapsed.Set(st.ps.Position())
+	if t, ok := st.ps.Current(); ok {
+		st.title.Set(t.Title)
+		st.artist.Set(t.Artist)
+		st.album.Set(t.Album)
+		st.year.Set(int(t.Year))
+		st.total.Set(time.Duration(t.DurationMS) * time.Millisecond)
+	}
+	st.refreshQueue()
+}
+
+// refreshQueue 从内核队列 + 库重建列表视图模型。
+func (st *state) refreshQueue() {
+	if st.ps == nil || db == nil {
+		return
+	}
+	tr := storage.NewTrackRepo(db)
+	cur := st.ps.CurrentID()
+	views := make([]fakeTrack, 0, st.ps.Len())
+	for _, id := range st.ps.Queue() {
+		if t, err := tr.Get(id); err == nil {
+			views = append(views, viewTrack(t, id == cur))
+		}
+	}
+	st.queue.Set(views)
+}
+
+// setMode 切播放模式（走内核）。
+func setMode(st *state, idx int) {
+	if st.ps != nil {
+		_ = st.ps.SetMode(modeName(idx))
+		st.syncFromPlayer()
+		return
+	}
+	st.mode.Set(idx % len(fakeModes))
+}
+
+// toggleMute 静音切换（走内核）。
+func toggleMute(st *state) {
+	if st.ps != nil {
+		_ = st.ps.ToggleMute()
+		st.syncFromPlayer()
+		return
+	}
+	st.muted.Set(!st.muted.GetUntracked())
 }
