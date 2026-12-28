@@ -4,6 +4,8 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"swallowmusic/internal/storage"
 )
 
 // settingsView 是「设置」独立小窗（560×430）：外观组静态版（R13 ①）。
@@ -107,7 +109,7 @@ func settingsView(st *state) core.Node {
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Row},
 				Children: []core.Node{
-					settingsNav(),
+					settingsNav(st),
 					settingsBody(st),
 				},
 			},
@@ -117,49 +119,44 @@ func settingsView(st *state) core.Node {
 }
 
 // settingsNav 是五组导航（外观选中；其余组静态占位）。
-func settingsNav() core.Node {
-	item := func(testID, label string, svg *core.SVG, active bool) core.Node {
-		s := core.Style{
-			Height: core.Pt(32), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-			Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
-			Hover: &core.Style{Background: core.RGB(cSurface)},
-		}
-		iconColor := colText3()
-		textColor := colText2()
-		fw := core.FontWeightMedium
-		if active {
-			s.Background = colAccentSoft()
-			s.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
-			s.Hover = nil
-			iconColor = core.RGB(cAccentHi)
-			textColor = core.RGB(cText1)
-			fw = core.FontWeightSemibold
-		}
-		return core.View{
-			TestID: testID,
-			Style:  s,
+func settingsNav(st *state) core.Node {
+	item := func(testID, label string, svg *core.SVG, key string) core.Node {
+		return base.Button{
+			TestID:  testID,
+			OnPress: func(core.PressEvent) { st.setGroup.Set(key) },
+			StyleFunc: func() core.Style {
+				active := st.setGroup.Get() == key
+				s := core.Style{
+					Height: core.Pt(32), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+					Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+					Hover: &core.Style{Background: core.RGB(cSurface)},
+				}
+				if active {
+					s.Background = colAccentSoft()
+					s.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+					s.Hover = nil
+				}
+				return s
+			},
 			Children: []core.Node{
-				core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: iconColor}},
-				core.Text{Content: label, Style: core.Style{FontSize: 12, FontWeight: fw, Color: textColor}, MaxLines: 1},
+				core.Icon{SVG: svg, StyleFunc: func() core.Style {
+					c := colText3()
+					if st.setGroup.Get() == key {
+						c = core.RGB(cAccentHi)
+					}
+					return core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: c}
+				}},
+				core.Text{Content: label, StyleFunc: func() core.Style {
+					tc := colText2()
+					fw := core.FontWeightMedium
+					if st.setGroup.Get() == key {
+						tc = core.RGB(cText1)
+						fw = core.FontWeightSemibold
+					}
+					return core.Style{FontSize: 12, FontWeight: fw, Color: tc}
+				}, MaxLines: 1},
 			},
 		}
-	}
-	type navItem struct {
-		id     string
-		label  string
-		svg    func() *core.SVG
-		active bool
-	}
-	items := []navItem{
-		{"navAppearance", "外观", lucide.Palette, true},
-		{"navAudio", "音频", lucide.Speaker, false},
-		{"navLibrary", "音乐库", lucide.Folder, false},
-		{"navPlayback", "播放", lucide.Play, false},
-		{"navHotkeys", "快捷键", lucide.Keyboard, false},
-	}
-	children := make([]core.Node, 0, len(items))
-	for _, it := range items {
-		children = append(children, item(it.id, it.label, it.svg(), it.active))
 	}
 	return core.View{
 		TestID: "setNav",
@@ -169,7 +166,13 @@ func settingsNav() core.Node {
 			Padding:    core.Edges{Top: 10, Right: 8, Bottom: 10, Left: 8},
 			Background: core.RGB(cPanel),
 		}, colHairline()),
-		Children: children,
+		Children: []core.Node{
+			item("navAppearance", "外观", lucide.Palette(), "appearance"),
+			item("navAudio", "音频", lucide.Speaker(), "audio"),
+			item("navLibrary", "音乐库", lucide.Folder(), "library"),
+			item("navPlayback", "播放", lucide.Play(), "playback"),
+			item("navHotkeys", "快捷键", lucide.Keyboard(), "hotkeys"),
+		},
 	}
 }
 
@@ -182,39 +185,157 @@ func settingsBody(st *state) core.Node {
 			core.Scroll{
 				TestID:        "setBody",
 				HideIndicator: true,
-				Style: core.Style{
-					FlexGrow: 1, MinHeight: core.Pt(0),
-					Padding: core.Edges{Top: 14, Right: 18, Bottom: 14, Left: 18},
-				},
+				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Edges{Top: 14, Right: 18, Bottom: 14, Left: 18}},
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Column, Gap: 4},
-						Children: []core.Node{
-							core.Text{
-								Content: "外观",
-								Style: core.Style{
-									FontSize: 10, FontWeight: core.FontWeightBold, LetterSpacing: 1.4,
-									Color: colText3(), Margin: core.Edges{Top: 4, Bottom: 8},
-								},
-							},
-							settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
-								microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, func() int { return themeIdx(st) }, func(i int) { st.setSvc.Set("theme", []string{"system", "light", "dark"}[i]) })),
-							settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
-								toggleSwitch("swColorPick", func() bool { return st.setSvc.Bool("colorPick", true) }, func() { st.setSvc.Set("colorPick", !st.setSvc.Bool("colorPick", true)) })),
-							settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
-								microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, func() int { return specIdx(st) }, func(i int) {
-									v := []string{"on", "play", "off"}[i]
-									st.setSvc.Set("spectrum", v)
-									st.spectrumMode.Set(v)
-								})),
-							settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false, toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() { v := !st.zebra.GetUntracked(); st.zebra.Set(v); st.setSvc.Set("zebra", v); st.refreshQueue() })),
-							settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true, toggleSwitch("swMotion", func() bool { return st.setSvc.Bool("motion", true) }, func() { st.setSvc.Set("motion", !st.setSvc.Bool("motion", true)) })),
-						},
-					},
+					core.Dynamic(func(_ *core.Scope) core.Node {
+						switch st.setGroup.Get() {
+						case "library":
+							return settingsLibrary(st)
+						case "playback":
+							return settingsPlayback(st)
+						case "audio":
+							return settingsAudio(st)
+						case "hotkeys":
+							return settingsHotkeys(st)
+						default:
+							return settingsAppearance(st)
+						}
+					}),
 				},
 			},
 		},
 	}
+}
+
+// groupCol 包一层组内容（标题 + 行，列布局）。
+func groupCol(title string, rows ...core.Node) core.Node {
+	return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: append([]core.Node{
+		core.Text{Content: title, Style: core.Style{FontSize: 10, FontWeight: core.FontWeightBold, LetterSpacing: 1.4, Color: colText3(), Margin: core.Edges{Top: 4, Bottom: 8}}},
+	}, rows...)}
+}
+
+// settingsAppearance 外观组（主题/取色/频谱/交替行/动效）。
+func settingsAppearance(st *state) core.Node {
+	return groupCol("外观",
+		settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
+			microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, func() int { return themeIdx(st) }, func(i int) { st.setSvc.Set("theme", []string{"system", "light", "dark"}[i]) })),
+		settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
+			toggleSwitch("swColorPick", func() bool { return st.setSvc.Bool("colorPick", true) }, func() { st.setSvc.Set("colorPick", !st.setSvc.Bool("colorPick", true)) })),
+		settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
+			microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, func() int { return specIdx(st) }, func(i int) {
+				v := []string{"on", "play", "off"}[i]
+				st.setSvc.Set("spectrum", v)
+				st.spectrumMode.Set(v)
+			})),
+		settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false,
+			toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() { v := !st.zebra.GetUntracked(); st.zebra.Set(v); st.setSvc.Set("zebra", v); st.refreshQueue() })),
+		settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true,
+			toggleSwitch("swMotion", func() bool { return st.setSvc.Bool("motion", true) }, func() { st.setSvc.Set("motion", !st.setSvc.Bool("motion", true)) })),
+	)
+}
+
+// settingsLibrary 音乐库组（R01/R14）：文件夹列表 + 添加 / 重扫 / 重建。
+func settingsLibrary(st *state) core.Node {
+	folRow := func(f storage.Folder) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 6}}, Children: []core.Node{
+			core.Icon{SVG: lucide.Folder(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: colText3()}},
+			core.Text{Content: f.Path, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11, Color: core.RGB(cText1)}, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle},
+			base.Button{TestID: "folRemove", OnPress: func(core.PressEvent) {
+				if st.ls != nil {
+					_ = st.ls.RemoveFolder(f.ID)
+					st.reloadFolders()
+					st.refreshQueue()
+				}
+			}, Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}, Children: []core.Node{iconNode(lucide.X(), 12, colText3())}},
+		}}
+	}
+	list := core.View{Style: core.Style{Direction: core.Column, Gap: 2}, Children: []core.Node{
+		core.Each(func() []storage.Folder { return st.folders.Get() }, func(f storage.Folder) int64 { return f.ID },
+			func(_ *core.Scope, item func() storage.Folder, _ func() int) core.Node { return folRow(item()) }),
+	}}
+	return groupCol("音乐库",
+		list,
+		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Margin: core.Edges{Top: 8}}, Children: []core.Node{
+			setBtn("btnAddFolder", "添加文件夹…", func() {
+				if st.scope == nil || st.ls == nil {
+					return
+				}
+				st.scope.PickDirectories(core.PickDirectoriesOptions{Title: "选择音乐文件夹", Multiple: true}, func(dirs []core.Directory, err error) {
+					if err != nil {
+						return
+					}
+					for _, d := range dirs {
+						if d.Path != "" {
+							_, _ = st.ls.AddFolder(d.Path)
+						}
+					}
+					st.reloadFolders()
+					st.refreshQueue()
+				})
+			}),
+			setBtn("btnRescan", "重新扫描", func() { st.rescanAll() }),
+			setBtn("btnRebuildDB", "重建数据库", func() {
+				if db != nil {
+					_, _ = db.CheckAndRebuild()
+					st.reloadFolders()
+					st.refreshQueue()
+				}
+			}),
+		}},
+	)
+}
+
+// settingsPlayback / settingsAudio / settingsHotkeys：占位（4-B.7c/d/e）。
+func settingsPlayback(st *state) core.Node {
+	return groupCol("播放",
+		settingsRow("默认播放模式", "顺序 / 列表循环 / 单曲循环 / 随机（R04）", false, microSeg("msegDefaultMode", []string{"顺序", "循环", "单曲", "随机"}, func() int { return modeIdxName(st.setSvc.String("defaultMode", "order")) }, func(i int) { st.setSvc.Set("defaultMode", []string{"order", "repeat", "one", "shuffle"}[i]) })),
+		settingsRow("关闭窗口时", "隐藏继续播放 / 最小化到托盘 / 退出（R11 ③）", false, microSeg("msegClose", []string{"隐藏", "托盘", "退出"}, func() int { return closeIdx(st.setSvc.String("closeBehavior", "hide")) }, func(i int) { st.setSvc.Set("closeBehavior", []string{"hide", "tray", "quit"}[i]) })),
+		settingsRow("启动续播", "重启后从上次位置继续（R19）", true, toggleSwitch("swResume", func() bool { return st.setSvc.Bool("resumeOnStart", true) }, func() { st.setSvc.Set("resumeOnStart", !st.setSvc.Bool("resumeOnStart", true)) })),
+	)
+}
+
+func settingsAudio(st *state) core.Node {
+	return groupCol("音频", settingsRow("输出设备 / 缓冲 / Gapless / bit-perfect", "依赖音频链路（4-D 落地）", true, core.Text{Content: "待 4-D", Style: core.Style{FontSize: 11, Color: colText3()}}))
+}
+
+func settingsHotkeys(st *state) core.Node {
+	return groupCol("快捷键", settingsRow("快捷键表 / 自定义 / 录制", "依赖快捷键服务（4-C.1 落地）", true, core.Text{Content: "待 4-C", Style: core.Style{FontSize: 11, Color: colText3()}}))
+}
+
+// setBtn 设置内的小按钮。
+func setBtn(testID, label string, onPress func()) core.Node {
+	return base.Button{TestID: testID, OnPress: func(core.PressEvent) {
+		if onPress != nil {
+			onPress()
+		}
+	}, Style: core.Style{
+		Height: core.Pt(26), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+		Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		Hover: &core.Style{BorderColor: core.RGB(cBorderStrong)},
+	}, Children: []core.Node{core.Text{Content: label, Style: core.Style{FontSize: 11, Color: colText2()}, MaxLines: 1}}}
+}
+
+func modeIdxName(m string) int {
+	switch m {
+	case "repeat":
+		return 1
+	case "one":
+		return 2
+	case "shuffle":
+		return 3
+	}
+	return 0
+}
+
+func closeIdx(c string) int {
+	switch c {
+	case "tray":
+		return 1
+	case "quit":
+		return 2
+	}
+	return 0
 }
 
 // settingsRow 是「名称 + 说明 | 控件」一行；末行无底边。

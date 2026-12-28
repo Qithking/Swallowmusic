@@ -32,9 +32,13 @@ func TestVisualShots(t *testing.T) {
 	// 歌词窗
 	save("lyric", app.Surface("id:lyric-root").CapturePNG())
 
-	// 设置窗（先通过主窗齿轮打开）
-	mainWin.Press("id:btnSettings")
+	// 设置窗（齿轮已改弹菜单，这里直接调 showSettings 打开）
+	set(func() { showSettings(st) })
 	save("settings", app.Surface("id:settings-root").CapturePNG())
+	// 切到音乐库组
+	set(func() { st.setGroup.Set("library") })
+	save("settings-library", app.Surface("id:settings-root").CapturePNG())
+	set(func() { st.setGroup.Set("appearance") })
 
 	// mini 面板
 	save("mini", app.Surface("id:mini-root").CapturePNG())

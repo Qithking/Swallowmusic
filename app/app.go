@@ -93,6 +93,8 @@ type state struct {
 	setSvc       *settings.Service               // 设置读写（R13）
 	spectrumMode *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
 	zebra        *core.Signal[bool]              // 交替行纹（R13）
+	setGroup     *core.Signal[string]
+	folders      *core.Signal[[]storage.Folder]
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
@@ -141,6 +143,8 @@ func App(app *core.Scope, st *state) {
 	st.libView = core.NewSignal(app, "queue")
 	st.spectrumMode = core.NewSignal(app, "on")
 	st.zebra = core.NewSignal(app, true)
+	st.setGroup = core.NewSignal(app, "appearance")
+	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, true)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
 	st.dropOver = core.NewSignal(app, false)
@@ -159,11 +163,19 @@ func App(app *core.Scope, st *state) {
 		st.setSvc = settings.New(db)
 		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
 		st.zebra.Set(st.setSvc.Bool("zebra", true))
+		if fl, err := st.ls.Folders(); err == nil {
+			st.folders.Set(fl)
+		}
 		if err := st.ps.Boot(); err != nil {
 			fmt.Fprintf(os.Stderr, "[R14] 恢复播放状态: %v\n", err)
 		}
 		if st.ps.Len() == 0 {
 			st.seedDemo() // 空库：载入演示队列（对齐定稿 R02）
+		} else if st.setSvc.Bool("resumeOnStart", true) {
+			_ = st.ps.Play() // R19 启动续播
+		}
+		if dm := st.setSvc.String("defaultMode", "order"); dm != "order" && st.ps.Mode() == player.Order {
+			_ = st.ps.SetMode(player.Mode(dm)) // R04 默认模式（无历史时）
 		}
 		st.syncFromPlayer()
 	}
@@ -222,7 +234,15 @@ func App(app *core.Scope, st *state) {
 	}, func(cx *core.Scope) core.Node { return mainView(cx, st) })
 	if st.main != nil {
 		// 关闭行为口径（R11）：点关闭只隐藏，进程留在菜单栏。
-		st.main.OnClosing(app, func(c *desktop.WindowClosing) { c.Cancel(); st.main.Hide() })
+		st.main.OnClosing(app, func(c *desktop.WindowClosing) {
+			c.Cancel()
+			switch st.setSvc.String("closeBehavior", "hide") {
+			case "quit":
+				app.ExitApp()
+			default:
+				st.main.Hide()
+			}
+		})
 	}
 
 	// 歌词秀副窗（独立小窗 300×520，标题栏关闭钮只隐藏）。
@@ -840,4 +860,30 @@ func specIdx(st *state) int {
 		return 2
 	}
 	return 0
+}
+
+// reloadFolders 从库刷新文件夹列表 signal。
+func (st *state) reloadFolders() {
+	if st.ls == nil {
+		return
+	}
+	if fl, err := st.ls.Folders(); err == nil {
+		st.folders.Set(fl)
+	}
+}
+
+// rescanAll 重新扫描全部音乐库文件夹（R01 ④）。
+func (st *state) rescanAll() {
+	if st.ls == nil {
+		return
+	}
+	fl, err := st.ls.Folders()
+	if err != nil {
+		return
+	}
+	for _, f := range fl {
+		_ = st.ls.Rescan(f.ID)
+	}
+	st.reloadFolders()
+	st.refreshQueue()
 }
