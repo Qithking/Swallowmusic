@@ -190,3 +190,17 @@ func TestMoveReorders(t *testing.T) {
 		t.Fatal("移动后原第 1 首应到队尾（R05 ②）")
 	}
 }
+
+func TestPlayAt(t *testing.T) {
+	s, ids, _ := newTestService(t, 3)
+	_ = s.SetQueue(ids)
+	if err := s.PlayAt(ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	if s.CurrentID() != ids[2] || !s.Playing() {
+		t.Fatal("PlayAt 应定位到该曲并播放")
+	}
+	if err := s.PlayAt(999999); err != ErrEmpty {
+		t.Fatal("不在队列的 id 应返回 ErrEmpty")
+	}
+}

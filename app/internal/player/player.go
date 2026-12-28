@@ -391,3 +391,15 @@ func clampVol(v int) int {
 	}
 	return v
 }
+
+// PlayAt 播放队列中指定曲目（R05 双击库/队列项）。
+func (s *Service) PlayAt(id int64) error {
+	i := s.indexOf(id)
+	if i < 0 {
+		return ErrEmpty
+	}
+	s.cur = i
+	s.position = 0
+	s.playing = true
+	return s.persist()
+}

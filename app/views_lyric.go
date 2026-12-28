@@ -2,10 +2,13 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+
+	"swallowmusic/internal/library"
 )
 
 // lyricView 是独立「歌词秀」副面板（300×520，浅蓝底 + 当前行居中高亮）。
@@ -95,7 +98,7 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 				Children: []core.Node{
 					lyricMeta(st),
 					lyricStage(st),
-					lyricFoot(),
+					lyricFoot(st),
 				},
 			},
 		},
@@ -141,16 +144,9 @@ func lyricMeta(st *state) core.Node {
 
 // lyricStage 是逐行歌词舞台：20 行 × 30pt，当前行（索引 7）居中高亮，
 // 上下各 34pt 渐隐遮罩；点行 seek 与滚轮暂停跟随为原型交互，未在静态骨架落地。
+// lyricStage 是逐行歌词舞台：core.Each 渲染当前曲目歌词，按 st.elapsed 高亮当前行（R10）。
+// 上下各 34pt 渐隐遮罩；滚动跟随当前行居中留 NSGo ScrollTo 后续接入。
 func lyricStage(st *state) core.Node {
-	rows := make([]core.Node, 0, len(lrcL01))
-	for i, line := range lrcL01 {
-		rows = append(rows, lyricRow(i, line.Text))
-	}
-
-	// 当前行居中：行中心 225pt（7×30+15）相对可视舞台中心约 195pt → 起始滚动约 30pt。
-	// 实际舞台高度由标题栏/信息区/底栏决定，用约 31pt 让当前行垂直居中（视觉校验微调）。
-	const stageScrollY = 31.0
-
 	return core.View{
 		TestID: "lqStage",
 		Style: core.Style{
@@ -159,12 +155,20 @@ func lyricStage(st *state) core.Node {
 		Children: []core.Node{
 			core.Scroll{
 				TestID:        "paneLyric",
+				Ref:           &st.lyricRef,
 				HideIndicator: true,
-				ContentOffset: core.Point{Y: stageScrollY},
+				ContentOffset: core.Point{Y: 31},
 				Style:         core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
-				Children:      rows,
+				Children: []core.Node{
+					core.Each(
+						func() []library.LRCLine { return st.lyricLines.Get() },
+						func(l library.LRCLine) string { return strconv.Itoa(int(l.Time)) + "|" + l.Text },
+						func(_ *core.Scope, item func() library.LRCLine, index func() int) core.Node {
+							return lyricRow(st, item, index)
+						},
+					),
+				},
 			},
-			// 上下渐隐（.lc-fade.up / .down）。
 			core.View{
 				Style: core.Style{
 					Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0),
@@ -183,40 +187,41 @@ func lyricStage(st *state) core.Node {
 	}
 }
 
-// lyricRow 画一行歌词：已唱 @.26、下一行 @.5、未唱 @.38；
-// 当前行 15px 粗体白字 + accent-soft→透明 82% 渐变底 + 2px 左强调条。
-func lyricRow(idx int, text string) core.Node {
-	cur := idx == lrcCurrentIndex
-	row := core.Style{
-		Height: core.Pt(30), FlexShrink: core.NoShrink,
-		Direction: core.Row, AlignItems: core.AlignCenter,
-		Padding:      core.Edges{Left: 12, Right: 12},
-		CornerRadius: 6,
-	}
-	txt := core.Style{
-		FontSize: 12, Color: core.RGB(cLqText), Width: core.Pct(100),
-		Opacity: core.Alpha(0.38), TextAlign: core.TextAlignCenter,
-	}
-	switch {
-	case cur:
-		row.Gradients = []core.Gradient{currentRowGradient()}
-		row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
-		txt = core.Style{
-			FontSize: 15, FontWeight: core.FontWeightBold, Color: core.RGB(0xFFFFFF),
-			Width: core.Pct(100), Opacity: core.Alpha(1), TextAlign: core.TextAlignCenter,
-		}
-	case idx < lrcCurrentIndex:
-		txt.Opacity = core.Alpha(0.26)
-	case idx == lrcCurrentIndex+1:
-		txt.Opacity = core.Alpha(0.5)
-	}
+// lyricRow 画一行歌词：当前行 15px 粗体白字 + accent 渐变底 + 2px 左条；
+// 已唱 @.26、下一行 @.5、未唱 @.38，随 st.elapsed 动态高亮。
+func lyricRow(st *state, item func() library.LRCLine, index func() int) core.Node {
+	cur := func() int { return library.CurrentIndex(st.lyricLines.Get(), st.elapsed.Get()) }
 	return core.View{
-		TestID: fmt.Sprintf("lyricRow%d", idx),
-		Style:  row,
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Height: core.Pt(30), FlexShrink: core.NoShrink,
+				Direction: core.Row, AlignItems: core.AlignCenter,
+				Padding: core.Edges{Left: 12, Right: 12}, CornerRadius: 6,
+			}
+			if index() == cur() {
+				s.Gradients = []core.Gradient{currentRowGradient()}
+				s.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+			}
+			return s
+		},
 		Children: []core.Node{
 			core.Text{
-				Content:  text,
-				Style:    txt,
+				ContentFunc: func() string { return item().Text },
+				StyleFunc: func() core.Style {
+					i, c := index(), cur()
+					base := core.Style{FontSize: 12, Color: core.RGB(cLqText), Width: core.Pct(100), TextAlign: core.TextAlignCenter}
+					switch {
+					case i == c:
+						base.FontSize, base.FontWeight, base.Color, base.Opacity = 15, core.FontWeightBold, core.RGB(0xFFFFFF), core.Alpha(1)
+					case i < c:
+						base.Opacity = core.Alpha(0.26)
+					case i == c+1:
+						base.Opacity = core.Alpha(0.5)
+					default:
+						base.Opacity = core.Alpha(0.38)
+					}
+					return base
+				},
 				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			},
 		},
@@ -237,7 +242,7 @@ func currentRowGradient() core.Gradient {
 }
 
 // lyricFoot 是底栏：第 8 / 20 行 + 提示文案。
-func lyricFoot() core.Node {
+func lyricFoot(st *state) core.Node {
 	return core.View{
 		TestID: "lqFoot",
 		Style: topDivider(core.Style{
@@ -249,10 +254,17 @@ func lyricFoot() core.Node {
 		Children: []core.Node{
 			iconNode(lucide.TextCursor(), 10, colText3()),
 			core.Text{
-				Spans: []core.Span{
-					{Content: "第 ", Style: core.Style{FontSize: 10, Color: colText3()}},
-					{Content: fmt.Sprintf("%d", lrcCurrentIndex+1), Style: core.Style{FontSize: 10, FontFamily: core.FontMonospace, FontWeight: core.FontWeightBold, Color: core.RGB(cAccentHi)}},
-					{Content: fmt.Sprintf(" / %d 行", len(lrcL01)), Style: core.Style{FontSize: 10, Color: colText3()}},
+				SpansFunc: func() []core.Span {
+					n := len(st.lyricLines.Get())
+					c := library.CurrentIndex(st.lyricLines.Get(), st.elapsed.Get()) + 1
+					if c < 0 {
+						c = 0
+					}
+					return []core.Span{
+						{Content: "第 ", Style: core.Style{FontSize: 10, Color: colText3()}},
+						{Content: fmt.Sprintf("%d", c), Style: core.Style{FontSize: 10, FontFamily: core.FontMonospace, FontWeight: core.FontWeightBold, Color: core.RGB(cAccentHi)}},
+						{Content: fmt.Sprintf(" / %d 行", n), Style: core.Style{FontSize: 10, Color: colText3()}},
+					}
 				},
 			},
 			core.View{Style: core.Style{FlexGrow: 1}},

@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -232,14 +234,19 @@ func panelNow(st *state) core.Node {
 func spectrumBackdrop(st *state) core.Node {
 	return core.View{
 		TestID: "specBox",
-		Style: core.Style{
-			Position:      core.Absolute,
-			Top:           core.Pt(0),
-			Right:         core.Pt(0),
-			Bottom:        core.Pt(0),
-			Left:          core.Pt(0),
-			ZIndex:        0,
-			PointerEvents: core.PointerEventsNone,
+		StyleFunc: func() core.Style {
+			if mode := st.spectrumMode.Get(); mode == "off" || (mode == "play" && !st.playing.Get()) {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{
+				Position:      core.Absolute,
+				Top:           core.Pt(0),
+				Right:         core.Pt(0),
+				Bottom:        core.Pt(0),
+				Left:          core.Pt(0),
+				ZIndex:        0,
+				PointerEvents: core.PointerEventsNone,
+			}
 		},
 		Children: []core.Node{
 			core.Canvas{
@@ -613,12 +620,26 @@ func nowCtrl(st *state) core.Node {
 
 // progRow 是进度行：当前时间 — 进度轨 — 总时长。
 func progRow(st *state) core.Node {
+	var progRef core.Ref
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Position: core.Relative, ZIndex: 1},
 		Children: []core.Node{
 			core.Text{TestID: "timeNow", ContentFunc: func() string { return clockText(st.elapsed.Get()) }, Style: mono10Text3()},
 			core.View{
 				TestID: "progress",
+				Ref:    &progRef,
+				OnPress: func(e core.PressEvent) {
+					if st.ps == nil {
+						return
+					}
+					if b, ok := progRef.Bounds(); ok && b.Size.Width > 0 {
+						frac := float32(e.Position.X) / float32(b.Size.Width)
+						frac = max(0, min(1, frac))
+						_ = st.ps.Seek(time.Duration(float64(frac) * float64(st.ps.CurrentDuration())))
+						st.syncFromPlayer()
+						publishNowPlaying(st.scope, st)
+					}
+				},
 				Style: core.Style{
 					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(5), CornerRadius: 999,
 					Background: core.RGB(cSurface2), Overflow: core.Hidden,
@@ -672,43 +693,53 @@ func panelList(cx *core.Scope, st *state) core.Node {
 
 // tabsRow 是「我的收藏 / 音乐库 / 播放队列」+ 右侧汇总（7首 · 00:31:04 · 584.81MB）。
 func tabsRow(st *state) core.Node {
-	tab := func(testID, label string, on bool) core.Node {
-		s := core.Style{
-			Height: core.Pt(26), Padding: core.Edges{Left: 11, Right: 11}, CornerRadius: 999,
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			Hover: &core.Style{Background: core.RGB(cSurface2)},
-		}
-		ts := core.Style{FontSize: 11, Color: colText3()}
-		if on {
-			s.Background = core.RGB(cAccent)
-			s.Gradients = []core.Gradient{core.LinearGradient(90, core.RGB(cAccent), core.RGB(cAccent))}
-			s.Hover = nil
-			ts.Color = core.RGB(0xFFFFFF)
-			ts.FontWeight = core.FontWeightSemibold
-		}
+	tab := func(testID, label, view string) core.Node {
 		return base.Button{
-			TestID: testID,
-			Style:  s,
+			TestID:  testID,
+			OnPress: func(core.PressEvent) { st.libView.Set(view); st.refreshQueue() },
+			StyleFunc: func() core.Style {
+				on := st.libView.Get() == view
+				s := core.Style{
+					Height: core.Pt(26), Padding: core.Edges{Left: 11, Right: 11}, CornerRadius: 999,
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover: &core.Style{Background: core.RGB(cSurface2)},
+				}
+				if on {
+					s.Background = core.RGB(cAccent)
+					s.Hover = nil
+				}
+				return s
+			},
 			Children: []core.Node{
-				core.Text{Content: label, Style: ts, MaxLines: 1},
+				core.Text{
+					Content: label,
+					StyleFunc: func() core.Style {
+						ts := core.Style{FontSize: 11, Color: colText3()}
+						if st.libView.Get() == view {
+							ts.Color = core.RGB(0xFFFFFF)
+							ts.FontWeight = core.FontWeightSemibold
+						}
+						return ts
+					},
+					MaxLines: 1,
+				},
 			},
 		}
 	}
-	sum, size := queueSummary(st.queue.Get())
 	return core.View{
 		TestID: "tabs",
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26)},
 		Children: []core.Node{
-			tab("tabFav", "我的收藏", false),
-			tab("tabLibrary", "音乐库", false),
-			tab("tabQueue", "播放队列", true),
+			tab("tabFav", "我的收藏", "fav"),
+			tab("tabLibrary", "音乐库", "library"),
+			tab("tabQueue", "播放队列", "queue"),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
-					core.Text{TestID: "lmSum", Content: sum, Style: mono10Text3()},
+					core.Text{TestID: "lmSum", ContentFunc: func() string { a, _ := queueSummary(st.queue.Get()); return a }, Style: mono10Text3()},
 					core.Text{Content: "·", Style: core.Style{FontSize: 10, Color: core.RGBA(0x12161D, 0.21)}},
-					core.Text{TestID: "lmSize", Content: size, Style: mono10Text3()},
+					core.Text{TestID: "lmSize", ContentFunc: func() string { _, b := queueSummary(st.queue.Get()); return b }, Style: mono10Text3()},
 				},
 			},
 		},
@@ -744,11 +775,6 @@ func listHead() core.Node {
 
 // listBody 是带边框的曲目滚动区 + 隐藏空态卡。
 func listBody(cx *core.Scope, st *state) core.Node {
-	list := st.queue.Get()
-	rows := make([]core.Node, 0, len(list))
-	for i, t := range list {
-		rows = append(rows, queueRow(t, i))
-	}
 	return core.View{
 		TestID: "lBody",
 		Style: core.Style{
@@ -763,7 +789,15 @@ func listBody(cx *core.Scope, st *state) core.Node {
 					Background: core.RGB(cListBg), BorderWidth: 1, BorderColor: colHairline(),
 					CornerRadius: 8, Padding: core.All(2),
 				},
-				Children: rows,
+				Children: []core.Node{
+					core.Each(
+						func() []fakeTrack { return st.queue.Get() },
+						func(t fakeTrack) string { return t.ID },
+						func(_ *core.Scope, item func() fakeTrack, index func() int) core.Node {
+							return queueRow(item(), index(), st)
+						},
+					),
+				},
 			},
 			emptyState(),
 		},
@@ -771,14 +805,14 @@ func listBody(cx *core.Scope, st *state) core.Node {
 }
 
 // queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。
-func queueRow(t fakeTrack, i int) core.Node {
+func queueRow(t fakeTrack, i int, st *state) core.Node {
 	cur := t.CurrentSong
 	row := core.Style{
 		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 		MinHeight: core.Pt(38), Padding: core.Edges{Top: 3, Right: 8, Bottom: 3, Left: 6},
 		CornerRadius: 6,
 	}
-	if i%2 == 1 {
+	if i%2 == 1 && st.zebra != nil && st.zebra.Get() {
 		row.Background = core.RGB(cListAlt)
 	}
 	if cur {
@@ -875,8 +909,18 @@ func queueRow(t fakeTrack, i int) core.Node {
 	}
 
 	return core.View{
-		TestID:   "row-" + t.ID,
-		Style:    row,
+		TestID: "row-" + t.ID,
+		Style:  row,
+		OnPress: func(e core.PressEvent) {
+			if e.Clicks < 2 || st.ps == nil {
+				return
+			}
+			if id, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
+				_ = st.ps.PlayAt(id)
+				st.syncFromPlayer()
+				publishNowPlaying(st.scope, st)
+			}
+		},
 		Children: []core.Node{num, nm, fm, dur},
 	}
 }
@@ -1018,7 +1062,7 @@ func listTools(cx *core.Scope, st *state) core.Node {
 						TestID:      "quickInput",
 						Placeholder: "快速搜索（⌘F）",
 						Value:       st.query.Get,
-						OnChange:    func(text string) { st.query.Set(text) },
+						OnChange:    func(text string) { st.query.Set(text); st.refreshQueue() },
 						Style: core.Style{
 							FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11,
 							Color: core.RGB(cText1), PlaceholderColor: colText3(),

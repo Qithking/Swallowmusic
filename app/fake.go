@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
+	"swallowmusic/internal/library"
 	"swallowmusic/internal/storage"
 )
 
@@ -198,4 +200,13 @@ func viewTrack(t storage.Track, current bool) fakeTrack {
 		BadgeColor:  formatColor(t.Format),
 		CurrentSong: current,
 	}
+}
+
+// demoLRC 演示歌词（无真 .lrc 时回退，对齐定稿 R02 歌词面板 20 行）。
+func demoLRC() []library.LRCLine {
+	out := make([]library.LRCLine, 0, len(lrcL01))
+	for _, l := range lrcL01 {
+		out = append(out, library.LRCLine{Time: time.Duration(l.T) * time.Second, Text: l.Text})
+	}
+	return out
 }

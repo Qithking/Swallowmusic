@@ -108,7 +108,7 @@ func settingsView(st *state) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Row},
 				Children: []core.Node{
 					settingsNav(),
-					settingsBody(),
+					settingsBody(st),
 				},
 			},
 			settingsFoot(hideSettings),
@@ -174,7 +174,7 @@ func settingsNav() core.Node {
 }
 
 // settingsBody 是右侧可滚动设置区（外观组 5 行）。
-func settingsBody() core.Node {
+func settingsBody(st *state) core.Node {
 	return core.View{
 		TestID: "setBodyWrap",
 		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
@@ -198,13 +198,17 @@ func settingsBody() core.Node {
 								},
 							},
 							settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
-								microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, 1)),
+								microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, func() int { return themeIdx(st) }, func(i int) { st.setSvc.Set("theme", []string{"system", "light", "dark"}[i]) })),
 							settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
-								toggleSwitch("swColorPick")),
+								toggleSwitch("swColorPick", func() bool { return st.setSvc.Bool("colorPick", true) }, func() { st.setSvc.Set("colorPick", !st.setSvc.Bool("colorPick", true)) })),
 							settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
-								microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, 0)),
-							settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false, toggleSwitch("swZebra")),
-							settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true, toggleSwitch("swMotion")),
+								microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, func() int { return specIdx(st) }, func(i int) {
+									v := []string{"on", "play", "off"}[i]
+									st.setSvc.Set("spectrum", v)
+									st.spectrumMode.Set(v)
+								})),
+							settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false, toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() { v := !st.zebra.GetUntracked(); st.zebra.Set(v); st.setSvc.Set("zebra", v); st.refreshQueue() })),
+							settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true, toggleSwitch("swMotion", func() bool { return st.setSvc.Bool("motion", true) }, func() { st.setSvc.Set("motion", !st.setSvc.Bool("motion", true)) })),
 						},
 					},
 				},
@@ -247,43 +251,65 @@ func settingsRow(name, desc string, last bool, control core.Node) core.Node {
 }
 
 // toggleSwitch 是 36×20 的开关（静态 ON 外观）。
-func toggleSwitch(testID string) core.Node {
-	return core.View{
+func toggleSwitch(testID string, on func() bool, onPress func()) core.Node {
+	return base.Button{
 		TestID: testID,
-		Style: core.Style{
-			Width: core.Pt(36), Height: core.Pt(20), FlexShrink: core.NoShrink, CornerRadius: 999,
-			Background: core.RGB(cAccent), BorderWidth: 1, BorderColor: core.Transparent,
-			Position: core.Relative,
+		OnPress: func(core.PressEvent) {
+			if onPress != nil {
+				onPress()
+			}
+		},
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Width: core.Pt(36), Height: core.Pt(20), FlexShrink: core.NoShrink, CornerRadius: 999,
+				BorderWidth: 1, BorderColor: core.Transparent, Position: core.Relative,
+			}
+			if on != nil && on() {
+				s.Background = core.RGB(cAccent)
+			} else {
+				s.Background = core.RGB(cSurface2)
+			}
+			return s
 		},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{
-					Position: core.Absolute, Left: core.Pt(18), Top: core.Pt(2),
-					Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 999, Background: core.RGB(0xFFFFFF),
-					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 3, Color: core.RGBA(0x000000, 0.35)}},
-				},
-			},
+			core.View{StyleFunc: func() core.Style {
+				left := core.Pt(2)
+				if on != nil && on() {
+					left = core.Pt(18)
+				}
+				return core.Style{Position: core.Absolute, Left: left, Top: core.Pt(2), Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 999, Background: core.RGB(0xFFFFFF), Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 3, Color: core.RGBA(0x000000, 0.35)}}}
+			}},
 		},
 	}
 }
 
 // microSeg 是分段选择器（静态选中项 activeIdx）。
-func microSeg(testID string, opts []string, activeIdx int) core.Node {
+func microSeg(testID string, opts []string, active func() int, onPress func(int)) core.Node {
 	items := make([]core.Node, 0, len(opts))
 	for i, label := range opts {
-		s := core.Style{
-			Padding: core.Edges{Top: 2, Right: 8, Bottom: 2, Left: 8}, CornerRadius: 5,
-		}
-		ts := core.Style{FontSize: 10, Color: colText3()}
-		if i == activeIdx {
-			s.Background = core.RGB(cAccent)
-			ts.Color = core.RGB(0xFFFFFF)
-			ts.FontWeight = core.FontWeightSemibold
-		}
-		items = append(items, core.View{
-			Style: s,
+		i := i
+		items = append(items, base.Button{
+			OnPress: func(core.PressEvent) {
+				if onPress != nil {
+					onPress(i)
+				}
+			},
+			StyleFunc: func() core.Style {
+				s := core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 2, Left: 8}, CornerRadius: 5}
+				if active != nil && active() == i {
+					s.Background = core.RGB(cAccent)
+				}
+				return s
+			},
 			Children: []core.Node{
-				core.Text{Content: label, Style: ts, MaxLines: 1},
+				core.Text{Content: label, StyleFunc: func() core.Style {
+					ts := core.Style{FontSize: 10, Color: colText3()}
+					if active != nil && active() == i {
+						ts.Color = core.RGB(0xFFFFFF)
+						ts.FontWeight = core.FontWeightSemibold
+					}
+					return ts
+				}, MaxLines: 1},
 			},
 		})
 	}

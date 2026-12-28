@@ -30,6 +30,7 @@ import (
 	"swallowmusic/internal/audio"
 	"swallowmusic/internal/library"
 	"swallowmusic/internal/player"
+	"swallowmusic/internal/settings"
 	"swallowmusic/internal/storage"
 )
 
@@ -82,9 +83,16 @@ type state struct {
 	settings *desktop.Window
 	hotkv    *desktop.HotKey
 
-	ps    *player.Service           // 播放内核（4-A.5 接线）
-	ls    *library.Service          // 音乐库扫描
-	queue *core.Signal[[]fakeTrack] // 队列视图模型（真库曲目渲染）
+	ps           *player.Service                 // 播放内核（4-A.5 接线）
+	ls           *library.Service                // 音乐库扫描
+	queue        *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
+	lyricLines   *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
+	lyricTrackID int64                           // 已加载歌词的曲目 id
+	lyricRef     core.Ref                        // 歌词滚动引用（跟随当前行）
+	libView      *core.Signal[string]            // 列表视图 queue/library/fav（R05）
+	setSvc       *settings.Service               // 设置读写（R13）
+	spectrumMode *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
+	zebra        *core.Signal[bool]              // 交替行纹（R13）
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
@@ -130,6 +138,9 @@ func App(app *core.Scope, st *state) {
 	st.mode = core.NewSignal(app, 0)
 	st.muted = core.NewSignal(app, false)
 	st.query = core.NewSignal(app, "")
+	st.libView = core.NewSignal(app, "queue")
+	st.spectrumMode = core.NewSignal(app, "on")
+	st.zebra = core.NewSignal(app, true)
 	st.lyricOpen = core.NewSignal(app, true)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
 	st.dropOver = core.NewSignal(app, false)
@@ -137,6 +148,7 @@ func App(app *core.Scope, st *state) {
 	st.devices = core.NewSignal(app, "枚举中…")
 	st.dbInfo = core.NewSignal(app, "初始化中…")
 	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
+	st.lyricLines = core.NewSignalFunc(app, []library.LRCLine(nil), func(a, b []library.LRCLine) bool { return false })
 
 	// R14：打开平台数据目录下的库并建表，恢复/播种播放状态（同步，首帧即有数据）。
 	info := openStorage(st.dataDir)
@@ -144,6 +156,9 @@ func App(app *core.Scope, st *state) {
 	if db != nil {
 		st.ps = player.New(db)
 		st.ls = library.NewService(db)
+		st.setSvc = settings.New(db)
+		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
+		st.zebra.Set(st.setSvc.Bool("zebra", true))
 		if err := st.ps.Boot(); err != nil {
 			fmt.Fprintf(os.Stderr, "[R14] 恢复播放状态: %v\n", err)
 		}
@@ -705,8 +720,25 @@ func (st *state) syncFromPlayer() {
 		st.album.Set(t.Album)
 		st.year.Set(int(t.Year))
 		st.total.Set(time.Duration(t.DurationMS) * time.Millisecond)
+		if t.ID != st.lyricTrackID {
+			st.lyricTrackID = t.ID
+			lines, _ := library.ReadLyric(t.Path)
+			if len(lines) == 0 {
+				lines = demoLRC() // 无真歌词：回退演示，对齐定稿 R02
+			}
+			st.lyricLines.Set(lines)
+		}
 	}
 	st.refreshQueue()
+	if st.lyricOpen.GetUntracked() {
+		if c := library.CurrentIndex(st.lyricLines.GetUntracked(), st.elapsed.GetUntracked()); c >= 0 {
+			y := float32(c)*30 - 188
+			if y < 0 {
+				y = 0
+			}
+			st.lyricRef.ScrollTo(core.Point{Y: core.Points(y)}, true)
+		}
+	}
 }
 
 // refreshQueue 从内核队列 + 库重建列表视图模型。
@@ -714,13 +746,21 @@ func (st *state) refreshQueue() {
 	if st.ps == nil || db == nil {
 		return
 	}
-	tr := storage.NewTrackRepo(db)
+	view := storage.ViewQueue
+	switch st.libView.GetUntracked() {
+	case "library":
+		view = storage.ViewLibrary
+	case "fav":
+		view = storage.ViewFavs
+	}
+	list, err := storage.NewTrackRepo(db).Query(storage.QuerySpec{View: view, Search: st.query.GetUntracked()})
+	if err != nil {
+		return
+	}
 	cur := st.ps.CurrentID()
-	views := make([]fakeTrack, 0, st.ps.Len())
-	for _, id := range st.ps.Queue() {
-		if t, err := tr.Get(id); err == nil {
-			views = append(views, viewTrack(t, id == cur))
-		}
+	views := make([]fakeTrack, 0, len(list))
+	for _, t := range list {
+		views = append(views, viewTrack(t, t.ID == cur))
 	}
 	st.queue.Set(views)
 }
@@ -779,4 +819,25 @@ func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 		}},
 	}
 	cx.PopupMenu(items, at, nil)
+}
+
+// themeIdx/specIdx 设置控件当前下标。
+func themeIdx(st *state) int {
+	switch st.setSvc.String("theme", "system") {
+	case "light":
+		return 1
+	case "dark":
+		return 2
+	}
+	return 0
+}
+
+func specIdx(st *state) int {
+	switch st.spectrumMode.Get() {
+	case "play":
+		return 1
+	case "off":
+		return 2
+	}
+	return 0
 }
