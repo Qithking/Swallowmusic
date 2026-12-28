@@ -73,6 +73,7 @@ temp/
 .spike/
 .screenshots/
 .alma*
+.trae-html-share-packages/
 /AGENTS.md
 /agent/
 /index.html
