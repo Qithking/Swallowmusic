@@ -38,6 +38,8 @@ func TestVisualShots(t *testing.T) {
 	// 切到音乐库组
 	set(func() { st.setGroup.Set("library") })
 	save("settings-library", app.Surface("id:settings-root").CapturePNG())
+	set(func() { st.setGroup.Set("hotkeys") })
+	save("settings-hotkeys", app.Surface("id:settings-root").CapturePNG())
 	set(func() { st.setGroup.Set("appearance") })
 
 	// mini 面板

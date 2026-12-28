@@ -299,7 +299,26 @@ func settingsAudio(st *state) core.Node {
 }
 
 func settingsHotkeys(st *state) core.Node {
-	return groupCol("快捷键", settingsRow("快捷键表 / 自定义 / 录制", "依赖快捷键服务（4-C.1 落地）", true, core.Text{Content: "待 4-C", Style: core.Style{FontSize: 11, Color: colText3()}}))
+	hk := []struct{ action, keys string }{
+		{"播放 / 暂停", "Space"},
+		{"静音 / 恢复", "M"},
+		{"歌词面板 显示/隐藏", "L"},
+		{"快进 / 快退 5 秒", "→ / ←"},
+		{"音量 + / −", "↑ / ↓"},
+		{"显示 mini 面板", "Ctrl+Alt+Space"},
+	}
+	rows := make([]core.Node, 0, len(hk))
+	for i, h := range hk {
+		rows = append(rows, core.View{Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween,
+			Padding: core.Edges{Top: 7, Bottom: 7},
+		}, Children: []core.Node{
+			core.Text{Content: h.action, Style: core.Style{FontSize: 12, Color: core.RGB(cText1)}},
+			core.Text{Content: h.keys, Style: core.Style{FontSize: 11, FontFamily: core.FontMonospace, Color: colText2(), Padding: core.Edges{Left: 8, Right: 8, Top: 2, Bottom: 2}, CornerRadius: 5, Background: core.RGB(cSurface)}},
+		}})
+		_ = i
+	}
+	return groupCol("快捷键", append(rows, core.Text{Content: "自定义与录制（R16 ②③）待快捷键服务完善后开放", Style: core.Style{FontSize: 10, Color: colText3(), Margin: core.Edges{Top: 8}}})...)
 }
 
 // setBtn 设置内的小按钮。

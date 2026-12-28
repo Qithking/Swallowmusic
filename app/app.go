@@ -31,6 +31,7 @@ import (
 	"swallowmusic/internal/library"
 	"swallowmusic/internal/player"
 	"swallowmusic/internal/settings"
+	"swallowmusic/internal/sleep"
 	"swallowmusic/internal/storage"
 )
 
@@ -94,6 +95,7 @@ type state struct {
 	spectrumMode *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
 	zebra        *core.Signal[bool]              // 交替行纹（R13）
 	setGroup     *core.Signal[string]
+	sleep        *sleep.Timer // 睡眠定时（R20）
 	folders      *core.Signal[[]storage.Folder]
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
@@ -114,7 +116,7 @@ func main() {
 	}
 
 	st := &state{}
-	nsgo.Run(func(app *core.Scope) { App(app, st) })
+	nsgo.Run(func(app *core.Scope) { App(app, st) }, nsgo.InstanceKey("main"))
 
 	if db != nil {
 		if err := db.Close(); err != nil {
@@ -151,6 +153,13 @@ func App(app *core.Scope, st *state) {
 	st.lastCmd = core.NewSignal(app, "无")
 	st.devices = core.NewSignal(app, "枚举中…")
 	st.dbInfo = core.NewSignal(app, "初始化中…")
+	st.sleep = sleep.New(func(a sleep.Action) {
+		if a == sleep.Quit {
+			app.ExitApp()
+		} else {
+			setPlaying(st, false)
+		}
+	})
 	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
 	st.lyricLines = core.NewSignalFunc(app, []library.LRCLine(nil), func(a, b []library.LRCLine) bool { return false })
 
@@ -299,6 +308,7 @@ func App(app *core.Scope, st *state) {
 						st.main.Focus()
 					}
 				}},
+				{Label: "睡眠定时", Items: sleepMenu(st)},
 				{Separator: true},
 				{Label: "退出", Role: desktop.MenuQuit},
 			}
@@ -393,6 +403,15 @@ func App(app *core.Scope, st *state) {
 		app.AfterFunc(250*time.Millisecond, tick)
 	}
 	app.AfterFunc(250*time.Millisecond, tick)
+
+	// R16 应用内默认快捷键（作用域级，聚焦时生效）。
+	app.OnKey("space", func() { setPlaying(st, !st.playing.GetUntracked()) })
+	app.OnKey("m", func() { toggleMute(st) })
+	app.OnKey("l", func() { toggleLyric(app, st) })
+	app.OnKey("arrowright", func() { seekBy(st, 5*time.Second) })
+	app.OnKey("arrowleft", func() { seekBy(st, -5*time.Second) })
+	app.OnKey("arrowup", func() { setVolumeBy(st, 5) })
+	app.OnKey("arrowdown", func() { setVolumeBy(st, -5) })
 
 	// V5：启动即发布一条假曲目，让控制中心立刻能看到（验证发布通路）。
 	publishNowPlaying(app, st)
@@ -886,4 +905,42 @@ func (st *state) rescanAll() {
 	}
 	st.reloadFolders()
 	st.refreshQueue()
+}
+
+// sleepAction 读设置的到点动作。
+func sleepAction(st *state) sleep.Action {
+	if st.setSvc != nil && st.setSvc.String("sleepAction", "pause") == "quit" {
+		return sleep.Quit
+	}
+	return sleep.Pause
+}
+
+// sleepMenu 托盘「睡眠定时」子菜单（R20 仅预设档位 + 关闭）。
+func sleepMenu(st *state) []core.MenuItem {
+	items := make([]core.MenuItem, 0, len(sleep.Presets)+2)
+	for _, m := range sleep.Presets {
+		m := m
+		items = append(items, core.MenuItem{Label: fmt.Sprintf("%d 分钟", m), OnSelect: func() { _ = st.sleep.Set(m, sleepAction(st)) }})
+	}
+	items = append(items, core.MenuItem{Separator: true}, core.MenuItem{Label: "关闭", OnSelect: func() { st.sleep.Cancel() }})
+	return items
+}
+
+// seekBy 相对跳转（R16 方向键 seek / R03）。
+func seekBy(st *state, d time.Duration) {
+	if st.ps == nil {
+		return
+	}
+	_ = st.ps.Seek(st.ps.Position() + d)
+	st.syncFromPlayer()
+	publishNowPlaying(st.scope, st)
+}
+
+// setVolumeBy 相对调音量（R16 上下键 / R03 ③）。
+func setVolumeBy(st *state, delta int) {
+	if st.ps == nil {
+		return
+	}
+	_ = st.ps.SetVolume(st.ps.Volume() + delta)
+	st.syncFromPlayer()
 }
