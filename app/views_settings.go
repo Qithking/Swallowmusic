@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
+	"swallowmusic/internal/audio"
 	"swallowmusic/internal/storage"
 )
 
@@ -295,7 +296,42 @@ func settingsPlayback(st *state) core.Node {
 }
 
 func settingsAudio(st *state) core.Node {
-	return groupCol("音频", settingsRow("输出设备 / 缓冲 / Gapless / bit-perfect", "依赖音频链路（4-D 落地）", true, core.Text{Content: "待 4-D", Style: core.Style{FontSize: 11, Color: colText3()}}))
+	var devBtns []core.Node
+	if st.scope != nil {
+		for _, d := range audio.Devices(st.scope) {
+			d := d
+			devBtns = append(devBtns, setBtn("dev-"+d.ID, d.Name, func() {
+				_ = audio.Switch(st.scope, d.ID)
+				_ = st.setSvc.Set("device", d.ID)
+			}))
+		}
+	}
+	if len(devBtns) == 0 {
+		devBtns = append(devBtns, core.Text{Content: "无可用输出设备", Style: core.Style{FontSize: 11, Color: colText3()}})
+	}
+	return groupCol("音频",
+		settingsRow("输出设备", "切换即时生效，当前曲目从原进度续播（R07 ③）", false,
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, JustifyContent: core.JustifyEnd}, Children: devBtns}),
+		settingsRow("缓冲大小", "延迟与稳定性的折衷（R07）", false,
+			microSeg("msegBuffer", []string{"256", "512", "1024"}, bufIdxFn(st), func(i int) { _ = st.setSvc.Set("buffer", []int{256, 512, 1024}[i]) })),
+		settingsRow("Gapless", "曲间无缝衔接（R06 ②）", false,
+			toggleSwitch("swGapless", func() bool { return st.setSvc.Bool("gapless", true) }, func() { _ = st.setSvc.Set("gapless", !st.setSvc.Bool("gapless", true)) })),
+		settingsRow("bit-perfect", "原始采样率/位深直通（R06 ①，真机验证）", true,
+			toggleSwitch("swBitPerfect", func() bool { return st.setSvc.Bool("bitPerfect", true) }, func() { _ = st.setSvc.Set("bitPerfect", !st.setSvc.Bool("bitPerfect", true)) })),
+	)
+}
+
+// bufIdxFn 缓冲档位下标。
+func bufIdxFn(st *state) func() int {
+	return func() int {
+		switch st.setSvc.Int("buffer", 512) {
+		case 256:
+			return 0
+		case 1024:
+			return 2
+		}
+		return 1
+	}
 }
 
 func settingsHotkeys(st *state) core.Node {

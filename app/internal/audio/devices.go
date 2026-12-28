@@ -30,3 +30,22 @@ func Devices(cx *core.Scope) []Device {
 	}
 	return out
 }
+
+// Switch 切换输出设备（R07 ③）；id 空表示系统默认。
+func Switch(cx *core.Scope, id string) error {
+	if id == "" {
+		return nil
+	}
+	return nsgoaudio.SetOutputDevice(cx, id)
+}
+
+// OnChange 监听输出设备变化（拔出回退，R07 ②）；回调在引擎线程。
+func OnChange(cx *core.Scope, fn func([]Device)) {
+	nsgoaudio.OnOutputDevicesChange(cx, func(list []nsgoaudio.OutputDevice) {
+		out := make([]Device, 0, len(list))
+		for _, d := range list {
+			out = append(out, Device{ID: d.ID, Name: d.Name, Default: d.Default})
+		}
+		fn(out)
+	})
+}
