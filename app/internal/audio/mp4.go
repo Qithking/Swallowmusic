@@ -127,16 +127,15 @@ func (m *mp4State) parseStsd(body, boxEnd int64) {
 	esize := int64(binary.BigEndian.Uint32(eh[0:4]))
 	fcc := string(eh[4:8])
 	m.out.Codec = codecFromFcc(fcc)
-	// 音频 sample entry 固定头：entry(8)+reserved(6)+dataRefIndex(2)+version(2)+rev(2)+channels(2)+samplesize(2)+predef(2)+reserved(2)+samplerate(4)
-	fixed := entry + 8 + 6 + 2 + 2 + 2 + 2 + 2 + 2 + 2
-	var tail [8]byte
-	if _, err := m.f.ReadAt(tail[:], fixed); err == nil {
+	// AudioSampleEntry v0：box(8)+SampleEntry(reserved6+dref2=8)+version(2)+revision(2)+reserved(4)
+	// +channels(2)+bits(2)+predefined(2)+reserved(2)+samplerate(4,16.16) → 子 box 从 entry+36 起。
+	var tail [12]byte
+	if _, err := m.f.ReadAt(tail[:], entry+24); err == nil {
 		m.out.Channels = int(binary.BigEndian.Uint16(tail[0:2]))
 		m.out.BitDepth = int(binary.BigEndian.Uint16(tail[2:4]))
-		m.out.SampleRate = int(binary.BigEndian.Uint32(tail[4:8]) >> 16)
+		m.out.SampleRate = int(binary.BigEndian.Uint32(tail[8:12]) >> 16)
 	}
-	// 子 box（esds / alac / wav3 ...）
-	sub := fixed + 4
+	sub := entry + 36
 	for sub+8 <= entry+esize {
 		var sh [8]byte
 		if _, err := m.f.ReadAt(sh[:], sub); err != nil {
@@ -180,34 +179,49 @@ func (m *mp4State) extractESD(start, end int64) []byte {
 	if _, err := m.f.ReadAt(data, start); err != nil {
 		return nil
 	}
-	i := 4 // 跳过 esds fullbox version+flags
-	for i < len(data) {
-		tag := data[i]
+	if len(data) < 4 {
+		return nil
+	}
+	return findDecSpecific(data[4:])
+}
+
+// findDecSpecific 在 MPEG-4 描述符树里递归找 DecoderSpecificInfo(tag 0x05)。
+func findDecSpecific(d []byte) []byte {
+	i := 0
+	for i < len(d) {
+		tag := d[i]
 		j := i + 1
-		// 读 3 字节扩展长度（tag 后）
-		if j >= len(data) {
-			break
-		}
 		l := 0
-		for k := 0; k < 3; k++ {
-			b := data[j]
+		for k := 0; k < 4 && j < len(d); k++ {
+			b := d[j]
 			j++
 			l = l<<7 | int(b&0x7f)
 			if b&0x80 == 0 {
 				break
 			}
 		}
-		if tag == 0x05 && j+13 <= len(data) {
-			asc := data[j+13:]
-			if l >= 13 {
-				asc = data[j+13 : min(j+13+(l-13), len(data))]
+		ce := j + l
+		if ce > len(d) {
+			ce = len(d)
+		}
+		content := d[j:ce]
+		switch tag {
+		case 0x05:
+			return content
+		case 0x03: // ES_Descriptor：ES_ID(2)+flags(1) 后跟子描述符
+			if len(content) > 3 {
+				if r := findDecSpecific(content[3:]); r != nil {
+					return r
+				}
 			}
-			return asc
+		case 0x04: // DecoderConfigDescriptor：13 字节固定头后跟子描述符
+			if len(content) > 13 {
+				if r := findDecSpecific(content[13:]); r != nil {
+					return r
+				}
+			}
 		}
-		if tag == 0x06 || tag == 0x07 || tag == 0x04 {
-			// SLConfig / 其它描述符，跳过
-		}
-		i = j + l
+		i = ce
 	}
 	return nil
 }
