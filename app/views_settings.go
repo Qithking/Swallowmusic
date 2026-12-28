@@ -1,0 +1,345 @@
+package main
+
+import (
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+)
+
+// settingsView 是「设置」独立小窗（560×430）：外观组静态版（R13 ①）。
+func settingsView(st *state) core.Node {
+	hideSettings := func() {
+		if st.settings != nil {
+			st.settings.Hide()
+		}
+	}
+
+	traffic := func(testID string, c uint32, onPress func()) core.Node {
+		var press func(core.PressEvent)
+		if onPress != nil {
+			press = func(core.PressEvent) { onPress() }
+		}
+		return base.Button{
+			TestID:  testID,
+			OnPress: press,
+			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+			Style: core.Style{
+				Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 999,
+				Background: core.RGB(c),
+				Active:     &core.Style{Opacity: core.Alpha(0.8)},
+			},
+		}
+	}
+
+	return core.View{
+		TestID: "settings-root",
+		Style: core.Style{
+			Width:        core.Pt(setW),
+			Height:       core.Pt(setH),
+			Direction:    core.Column,
+			Background:   core.RGB(cWinBg),
+			BorderWidth:  1,
+			BorderColor:  core.RGB(cBorder),
+			CornerRadius: 14,
+			Overflow:     core.Hidden,
+		},
+		Children: []core.Node{
+			// 标题栏：齿轮 + 居中「设置」 + 右侧三色圆点（macOS 口径）；整条可拖窗。
+			core.View{
+				TestID:  "setTitlebar",
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+				Style: bottomDivider(core.Style{
+					Height: core.Pt(34), FlexShrink: core.NoShrink, Position: core.Relative,
+					Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+					Padding:    core.Edges{Left: 12, Right: 12},
+					Background: core.RGB(cPanel),
+				}, colHairline()),
+				Children: []core.Node{
+					core.Icon{
+						TestID: "setLogo",
+						SVG:    lucide.Settings(),
+						Style:  core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)},
+					},
+					core.View{Style: core.Style{FlexGrow: 1}},
+					core.View{
+						TestID: "setTraffic",
+						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
+						Children: []core.Node{
+							traffic("btnSetClose", cTrafficRed, hideSettings),
+							traffic("btnSetMin", cTrafficYellow, nil),
+							traffic("btnSetNop", cTrafficGreen, nil),
+						},
+					},
+					// 非 macOS 的右上关闭钮（原型 setActions；macOS 基线隐藏）。
+					core.View{
+						TestID: "setActions",
+						Style:  core.Style{Display: core.DisplayNone, Direction: core.Row, Gap: 2},
+						Children: []core.Node{
+							base.Button{
+								TestID:  "btnSetClose2",
+								OnPress: func(core.PressEvent) { hideSettings() },
+								Style:   core.Style{Width: core.Pt(34), Height: core.Pt(26), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+								Children: []core.Node{
+									iconNode(lucide.X(), 12, core.RGB(cIcon)),
+								},
+							},
+						},
+					},
+					// 标题绝对居中，不接指针。
+					core.View{
+						Style: core.Style{
+							Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
+							Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+							PointerEvents: core.PointerEventsNone,
+						},
+						Children: []core.Node{
+							core.Text{
+								Content: "设置",
+								Style: core.Style{
+									FontSize: 12, FontWeight: core.FontWeightSemibold, Color: colText2(), LetterSpacing: 0.2,
+								},
+							},
+						},
+					},
+				},
+			},
+			// 主体：左侧分组导航 + 右侧设置项。
+			core.View{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Row},
+				Children: []core.Node{
+					settingsNav(),
+					settingsBody(),
+				},
+			},
+			settingsFoot(hideSettings),
+		},
+	}
+}
+
+// settingsNav 是五组导航（外观选中；其余组静态占位）。
+func settingsNav() core.Node {
+	item := func(testID, label string, svg *core.SVG, active bool) core.Node {
+		s := core.Style{
+			Height: core.Pt(32), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+			Hover: &core.Style{Background: core.RGB(cSurface)},
+		}
+		iconColor := colText3()
+		textColor := colText2()
+		fw := core.FontWeightMedium
+		if active {
+			s.Background = colAccentSoft()
+			s.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+			s.Hover = nil
+			iconColor = core.RGB(cAccentHi)
+			textColor = core.RGB(cText1)
+			fw = core.FontWeightSemibold
+		}
+		return core.View{
+			TestID: testID,
+			Style:  s,
+			Children: []core.Node{
+				core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: iconColor}},
+				core.Text{Content: label, Style: core.Style{FontSize: 12, FontWeight: fw, Color: textColor}, MaxLines: 1},
+			},
+		}
+	}
+	type navItem struct {
+		id     string
+		label  string
+		svg    func() *core.SVG
+		active bool
+	}
+	items := []navItem{
+		{"navAppearance", "外观", lucide.Palette, true},
+		{"navAudio", "音频", lucide.Speaker, false},
+		{"navLibrary", "音乐库", lucide.Folder, false},
+		{"navPlayback", "播放", lucide.Play, false},
+		{"navHotkeys", "快捷键", lucide.Keyboard, false},
+	}
+	children := make([]core.Node, 0, len(items))
+	for _, it := range items {
+		children = append(children, item(it.id, it.label, it.svg(), it.active))
+	}
+	return core.View{
+		TestID: "setNav",
+		Style: rightDivider(core.Style{
+			Width: core.Pt(148), FlexShrink: core.NoShrink,
+			Direction: core.Column, Gap: 3,
+			Padding:    core.Edges{Top: 10, Right: 8, Bottom: 10, Left: 8},
+			Background: core.RGB(cPanel),
+		}, colHairline()),
+		Children: children,
+	}
+}
+
+// settingsBody 是右侧可滚动设置区（外观组 5 行）。
+func settingsBody() core.Node {
+	return core.View{
+		TestID: "setBodyWrap",
+		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+		Children: []core.Node{
+			core.Scroll{
+				TestID:        "setBody",
+				HideIndicator: true,
+				Style: core.Style{
+					FlexGrow: 1, MinHeight: core.Pt(0),
+					Padding: core.Edges{Top: 14, Right: 18, Bottom: 14, Left: 18},
+				},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Column, Gap: 4},
+						Children: []core.Node{
+							core.Text{
+								Content: "外观",
+								Style: core.Style{
+									FontSize: 10, FontWeight: core.FontWeightBold, LetterSpacing: 1.4,
+									Color: colText3(), Margin: core.Edges{Top: 4, Bottom: 8},
+								},
+							},
+							settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
+								microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, 1)),
+							settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
+								toggleSwitch("swColorPick")),
+							settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
+								microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, 0)),
+							settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false, toggleSwitch("swZebra")),
+							settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true, toggleSwitch("swMotion")),
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// settingsRow 是「名称 + 说明 | 控件」一行；末行无底边。
+func settingsRow(name, desc string, last bool, control core.Node) core.Node {
+	s := core.Style{
+		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14,
+		Padding: core.Edges{Top: 9, Right: 2, Bottom: 9, Left: 2},
+	}
+	if !last {
+		s = bottomDivider(s, colHairline())
+	}
+	return core.View{
+		Style: s,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Gap: 1},
+				Children: []core.Node{
+					core.Text{
+						Content: name,
+						Style:   core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: core.RGB(cText1), LineHeight: 16},
+					},
+					core.Text{
+						Content: desc,
+						Style:   core.Style{FontSize: 10, Color: colText3(), LineHeight: 14},
+					},
+				},
+			},
+			core.View{
+				Style:    core.Style{FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+				Children: []core.Node{control},
+			},
+		},
+	}
+}
+
+// toggleSwitch 是 36×20 的开关（静态 ON 外观）。
+func toggleSwitch(testID string) core.Node {
+	return core.View{
+		TestID: testID,
+		Style: core.Style{
+			Width: core.Pt(36), Height: core.Pt(20), FlexShrink: core.NoShrink, CornerRadius: 999,
+			Background: core.RGB(cAccent), BorderWidth: 1, BorderColor: core.Transparent,
+			Position: core.Relative,
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Position: core.Absolute, Left: core.Pt(18), Top: core.Pt(2),
+					Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 999, Background: core.RGB(0xFFFFFF),
+					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 3, Color: core.RGBA(0x000000, 0.35)}},
+				},
+			},
+		},
+	}
+}
+
+// microSeg 是分段选择器（静态选中项 activeIdx）。
+func microSeg(testID string, opts []string, activeIdx int) core.Node {
+	items := make([]core.Node, 0, len(opts))
+	for i, label := range opts {
+		s := core.Style{
+			Padding: core.Edges{Top: 2, Right: 8, Bottom: 2, Left: 8}, CornerRadius: 5,
+		}
+		ts := core.Style{FontSize: 10, Color: colText3()}
+		if i == activeIdx {
+			s.Background = core.RGB(cAccent)
+			ts.Color = core.RGB(0xFFFFFF)
+			ts.FontWeight = core.FontWeightSemibold
+		}
+		items = append(items, core.View{
+			Style: s,
+			Children: []core.Node{
+				core.Text{Content: label, Style: ts, MaxLines: 1},
+			},
+		})
+	}
+	return core.View{
+		TestID: testID,
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2,
+			Padding: core.All(2), CornerRadius: 8,
+			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+		},
+		Children: items,
+	}
+}
+
+// settingsFoot 是底栏：提示 + 恢复默认 + 保存并关闭。
+func settingsFoot(hide func()) core.Node {
+	return core.View{
+		Style: topDivider(core.Style{
+			FlexShrink: core.NoShrink,
+			Direction:  core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			Padding:    core.Edges{Top: 9, Right: 14, Bottom: 9, Left: 14},
+			Background: core.RGB(cPanel),
+		}, colHairline()),
+		Children: []core.Node{
+			core.Text{
+				Content:  "改动即时生效并持久化（R13 ① / R14）",
+				Style:    core.Style{FontSize: 10, Color: colText3()},
+				MaxLines: 1,
+			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			base.Button{
+				TestID: "btnSetReset",
+				Style: core.Style{
+					Height: core.Pt(24), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+					Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover: &core.Style{BorderColor: core.RGB(cBorderStrong)},
+				},
+				Children: []core.Node{
+					core.Text{Content: "恢复默认", Style: core.Style{FontSize: 11, Color: colText2()}, MaxLines: 1},
+				},
+			},
+			base.Button{
+				TestID:  "btnSetSave",
+				OnPress: func(core.PressEvent) { hide() },
+				Style: core.Style{
+					Height: core.Pt(24), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+					Background: core.RGB(cAccent), BorderWidth: 1, BorderColor: core.Transparent,
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover:  &core.Style{Opacity: core.Alpha(0.92)},
+					Active: &core.Style{Opacity: core.Alpha(0.84)},
+				},
+				Children: []core.Node{
+					core.Text{Content: "保存并关闭", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xFFFFFF)}, MaxLines: 1},
+				},
+			},
+		},
+	}
+}

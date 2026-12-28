@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite" // 纯 Go 驱动，注册名 "sqlite"，三端交叉编译零 C 工具链
 )
@@ -137,6 +138,56 @@ func (db *DB) schemaVersion() (int, error) {
 		return 0, fmt.Errorf("storage: 读取 schema_version: %w", err)
 	}
 	return n, nil
+}
+
+// RebuildResult 是 CheckAndRebuild 的返回值（08 §4.1，R14 ②）。
+type RebuildResult struct {
+	Rebuilt    bool   // 是否发生了重建
+	BackupPath string // 损坏文件的备份路径（未重建时为空）
+	Reason     string // 检查失败原因摘要（未重建时为空）
+}
+
+// CheckAndRebuild 启动完整性检查（R14 ②）：PRAGMA quick_check 不通过时，
+// 关闭当前连接、把损坏文件（含 -wal/-shm）改名为 *.corrupt-<ts> 备份，
+// 重建空库并重新迁移，返回重建提示所需信息。
+// 库健康时返回 {Rebuilt:false}，不做任何文件操作。
+func (db *DB) CheckAndRebuild() (RebuildResult, error) {
+	var ok string
+	err := db.QueryRow(`PRAGMA quick_check`).Scan(&ok)
+	if err == nil && ok == "ok" {
+		return RebuildResult{}, nil
+	}
+	reason := "quick_check 返回: " + ok
+	if err != nil {
+		reason = "quick_check 报错: " + err.Error()
+	}
+
+	if err := db.Close(); err != nil {
+		return RebuildResult{}, fmt.Errorf("storage: 重建前关闭损坏库: %w", err)
+	}
+
+	ts := time.Now().Format("20060102-150405")
+	backup := db.path + ".corrupt-" + ts
+	if err := os.Rename(db.path, backup); err != nil {
+		return RebuildResult{}, fmt.Errorf("storage: 备份损坏库到 %s: %w", backup, err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if side := db.path + suffix; fileExists(side) {
+			_ = os.Rename(side, backup+suffix) // 伴生文件尽力备份，失败不阻断
+		}
+	}
+
+	reopened, err := Open(db.dir)
+	if err != nil {
+		return RebuildResult{}, fmt.Errorf("storage: 重建空库失败: %w", err)
+	}
+	*db = *reopened
+	return RebuildResult{Rebuilt: true, BackupPath: backup, Reason: reason}, nil
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // migrations[v] 把库从 v 升到 v+1。基线表在 baselineDDL 里。

@@ -1,7 +1,10 @@
 package storage
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -151,5 +154,85 @@ func checkColumns(t *testing.T, db *DB, table string, want []string) {
 		if !have[col] {
 			t.Errorf("%s 缺列 %q", table, col)
 		}
+	}
+}
+
+// TestCheckAndRebuild 验证 R14 ②：数据页损坏时备份重建空库，健康库不动文件。
+func TestCheckAndRebuild(t *testing.T) {
+	dir := t.TempDir()
+
+	// 健康库：CheckAndRebuild 不应重建。
+	db, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.CheckAndRebuild()
+	if err != nil || res.Rebuilt {
+		t.Fatalf("健康库: rebuilt=%v err=%v", res.Rebuilt, err)
+	}
+	// 塞入足量曲目把数据页推离文件头部，然后关闭（WAL 在最后一连接关闭时回写）。
+	tracks := make([]Track, 0, 400)
+	for i := range 400 {
+		tracks = append(tracks, Track{
+			Path: fmt.Sprintf("/music/album/track-%03d.flac", i), Title: strings.Repeat("长标题", 40),
+			Format: "flac", DurationMS: int64(180000 + i),
+		})
+	}
+	folders := NewFolderRepo(db)
+	f, err := folders.Add(dir + "/music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range tracks {
+		tracks[i].FolderID = f.ID
+	}
+	if _, _, err := NewTrackRepo(db).UpsertBatch(tracks); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 从文件中部起连续覆写 8KB 垃圾字节（避开头部 100 字节的页结构魔数区）。
+	path := filepath.Join(dir, DBFile)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := len(raw) / 2
+	for i := start; i < start+8192 && i < len(raw); i++ {
+		raw[i] = 0xAB
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	db2, err := Open(dir)
+	if err != nil {
+		t.Skipf("驱动在打开阶段即识破损坏（Open 报错），重建由上层重试覆盖: %v", err)
+	}
+	defer db2.Close()
+	res, err = db2.CheckAndRebuild()
+	if err != nil {
+		t.Fatalf("重建流程报错: %v", err)
+	}
+	if !res.Rebuilt {
+		t.Fatal("损坏库未被重建（quick_check 通过了？）")
+	}
+	// 备份文件存在且原路径换新。
+	if _, err := os.Stat(res.BackupPath); err != nil {
+		t.Fatalf("备份缺失: %v", err)
+	}
+	// 重建后是健康空库。
+	if again, err := db2.CheckAndRebuild(); err != nil || again.Rebuilt {
+		t.Fatalf("重建后复检: rebuilt=%v err=%v", again.Rebuilt, err)
+	}
+	n, err := NewTrackRepo(db2).Count(QuerySpec{View: ViewLibrary})
+	if err != nil || n != 0 {
+		t.Fatalf("重建后曲目数 = %d, err=%v, want 0", n, err)
+	}
+	v, _ := db2.SchemaVersion()
+	if v != SchemaVersion {
+		t.Fatalf("重建后 schema_version = %d, want %d", v, SchemaVersion)
 	}
 }

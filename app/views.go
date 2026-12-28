@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"math"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -8,20 +10,26 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
-// mainView 是 V1 主窗 + V2 拖入的界面（深色占位播放区）。
+// mainView 是 rev.6.5 静态骨架主窗（420×660，浅色 + 青绿 accent 基线），
+// 保留 V1（主窗挂载）/ V2（系统拖入）/ V4 / V5（状态可观测）验证钩子。
 func mainView(cx *core.Scope, st *state) core.Node {
-	dropOver := core.NewSignal(cx, false)
 	return core.View{
 		TestID: "main-root",
 		Style: core.Style{
-			FlexGrow: 1, Direction: core.Column, Padding: core.Symmetric(16, 18), Gap: 14,
-			Background: core.RGB(colorBG), Color: core.RGB(colorText),
+			Width:        core.Pt(mainW),
+			Height:       core.Pt(mainH),
+			Direction:    core.Column,
+			Position:     core.Relative,
+			Background:   core.RGB(cWinBg),
+			BorderWidth:  1,
+			BorderColor:  core.RGB(cBorder),
+			CornerRadius: 14,
+			Overflow:     core.Hidden,
 		},
-		// V2：整窗接收系统文件管理器拖入的音频文件。
-		OnFileDragEnter: func() { dropOver.Set(true) },
-		OnFileDragLeave: func() { dropOver.Set(false) },
+		OnFileDragEnter: func() { st.dropOver.Set(true) },
+		OnFileDragLeave: func() { st.dropOver.Set(false) },
 		OnFileDrop: func(uris []string) {
-			dropOver.Set(false)
+			st.dropOver.Set(false)
 			paths := droppedPaths(uris)
 			st.dropped.Set(paths)
 			if len(paths) > 0 {
@@ -29,211 +37,1128 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			}
 		},
 		Children: []core.Node{
+			statusHooks(st),
 			titleBar(cx, st),
-			trackHeader(cx, st),
-			progressBar(cx, st),
-			spectrumRow(cx, st),
-			dropList(cx, st, dropOver.Get),
-			statusFooter(cx, st),
+			panelNow(st),
+			panelList(cx, st),
+			dropBanner(st),
+			dropOverlay(st.dropOver.Get),
 		},
 	}
 }
 
-// titleBar 是自绘标题栏（V1 无边框窗口必须自己拖窗）。
-func titleBar(cx *core.Scope, st *state) core.Node {
+// statusHooks 是 V4/V5/R14 的可观测状态文本（原型外的验证钩子）。
+// 绝对定位贴在左上角、整组透明度 0 且不接指针；不加 Overflow Hidden/DisplayNone，
+// 这样 nsgotest.Find 仍能读到文本与面积。
+func statusHooks(st *state) core.Node {
+	hookStyle := core.Style{FontSize: 9, LineHeight: 10, Color: core.RGB(cText1)}
 	return core.View{
-		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(28)},
+		TestID: "status-hooks",
+		Style: core.Style{
+			Position:      core.Absolute,
+			Top:           core.Pt(0),
+			Left:          core.Pt(0),
+			ZIndex:        0,
+			Direction:     core.Column,
+			Gap:           1,
+			Opacity:       core.Alpha(0),
+			PointerEvents: core.PointerEventsNone,
+		},
+		Children: []core.Node{
+			core.Text{TestID: "device-status", ContentFunc: st.devices.Get, Style: hookStyle},
+			core.Text{TestID: "media-status", ContentFunc: func() string { return "系统命令: " + st.lastCmd.Get() }, Style: hookStyle},
+			core.Text{TestID: "db-status", ContentFunc: func() string { return "SQLite: " + st.dbInfo.Get() }, Style: hookStyle},
+		},
+	}
+}
+
+// titleBar 是 34px 自绘标题栏（整条可拖窗，钮区排除；应用名绝对居中叠在右侧钮之上，与原型一致）。
+func titleBar(cx *core.Scope, st *state) core.Node {
+	tbBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, active func() bool, onPress func()) core.Node {
+		style := func() core.Style {
+			on := active != nil && active()
+			s := core.Style{
+				Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Hover:          &core.Style{Background: core.RGB(cSurface2)},
+				Active:         &core.Style{Opacity: core.Alpha(0.85)},
+			}
+			if on {
+				s.Background = colAccentSoft()
+			}
+			return s
+		}
+		iconColor := func() core.Color {
+			if active != nil && active() {
+				return core.RGB(cAccentHi)
+			}
+			return core.RGB(cIcon)
+		}
+		node := base.Button{
+			TestID: testID,
+			OnPress: func(core.PressEvent) {
+				if onPress != nil {
+					onPress()
+				}
+			},
+			StyleFunc: style,
+			Desktop:   core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+			Children: []core.Node{
+				core.Icon{
+					SVG:     svg,
+					SVGFunc: svgFunc,
+					StyleFunc: func() core.Style {
+						return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: iconColor()}
+					},
+				},
+			},
+		}
+		return node
+	}
+
+	traffic := func(testID string, c uint32, onPress func()) core.Node {
+		return base.Button{
+			TestID: testID,
+			OnPress: func(core.PressEvent) {
+				if onPress != nil {
+					onPress()
+				}
+			},
+			Style: core.Style{
+				Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 999,
+				Background: core.RGB(c),
+				Active:     &core.Style{Opacity: core.Alpha(0.8)},
+			},
+			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		}
+	}
+
+	hideMain := func() {
+		if st.main != nil {
+			st.main.Hide()
+		}
+	}
+
+	return core.View{
+		TestID: "titlebar",
+		Style: bottomDivider(core.Style{
+			Height:     core.Pt(34),
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        8,
+			Padding:    core.Edges{Left: 12, Right: 12},
+			Background: core.RGB(cPanel),
+			Position:   core.Relative,
+		}, colHairline()),
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Children: []core.Node{
-			dot(colorAccent, 10),
-			core.Text{Content: "SwallowMusic · 首日验证样张", Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: core.RGB(colorText)}},
+			tbBtn("btnSettings", lucide.Settings(), nil, nil, func() { showSettings(st) }),
+			core.Icon{TestID: "tbLogo", SVG: lucide.Disc(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
 			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Text{ContentFunc: func() string {
-				if st.playing.Get() {
-					return "播放中"
+			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
+			tbBtn("btnMenuMain", lucide.Menu(), nil, nil, nil),
+			tbBtn("btnPanelToggle", lucide.PanelBottomClose(), nil, nil, nil),
+			tbBtn("btnLyricBar", nil, func() *core.SVG {
+				if st.lyricOpen.Get() {
+					return lucide.PanelRightClose()
 				}
-				return "已暂停"
-			}, Style: core.Style{FontSize: 11, Color: core.RGB(colorMuted)}},
+				return lucide.PanelRight()
+			}, st.lyricOpen.Get, func() { toggleLyric(cx, st) }),
+			tbBtn("btnDockNow", lucide.Magnet(), nil, nil, nil),
+			core.View{
+				TestID: "tbTraffic",
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
+				Children: []core.Node{
+					traffic("tlClose", cTrafficRed, hideMain),
+					traffic("tlMin", cTrafficYellow, hideMain),
+					traffic("tlZoom", cTrafficGreen, nil),
+				},
+			},
+			// 应用名：绝对居中、不接指针（在 420 宽下与 btnMenuMain 重叠，与 R02 截图一致）。
+			core.View{
+				Style: core.Style{
+					Position:       core.Absolute,
+					Top:            core.Pt(0),
+					Right:          core.Pt(0),
+					Bottom:         core.Pt(0),
+					Left:           core.Pt(0),
+					Direction:      core.Row,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					PointerEvents:  core.PointerEventsNone,
+					ZIndex:         2,
+				},
+				Children: []core.Node{
+					core.Text{
+						TestID:  "tbTitleText",
+						Content: "SwallowMusic",
+						Style: core.Style{
+							FontSize:      11,
+							FontWeight:    core.FontWeightSemibold,
+							Color:         colText2(),
+							LetterSpacing: 0.6,
+							LineHeight:    16.5,
+						},
+					},
+				},
+			},
 		},
 	}
 }
 
-// trackHeader 是假曲目名 + 封面占位。
-func trackHeader(cx *core.Scope, st *state) core.Node {
+// panelNow 是播放区域：透明频谱背景 + 封面/信息/播控 + 进度行。
+func panelNow(st *state) core.Node {
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12},
+		TestID: "panelNow",
+		Style: core.Style{
+			FlexShrink: core.NoShrink,
+			Direction:  core.Column,
+			Gap:        9,
+			Padding:    core.Edges{Top: 12, Right: 12, Bottom: 11, Left: 12},
+			Background: core.RGB(cPanel),
+			Position:   core.Relative,
+			Overflow:   core.Hidden,
+		},
+		Children: []core.Node{
+			spectrumBackdrop(st),
+			nowInfo(st),
+			progRow(st),
+		},
+	}
+}
+
+// spectrumBackdrop 是铺满播放区域底层的透明频谱画布（原型 specMain：细柱 + 基线 + 峰值点）。
+func spectrumBackdrop(st *state) core.Node {
+	return core.View{
+		TestID: "specBox",
+		Style: core.Style{
+			Position:      core.Absolute,
+			Top:           core.Pt(0),
+			Right:         core.Pt(0),
+			Bottom:        core.Pt(0),
+			Left:          core.Pt(0),
+			ZIndex:        0,
+			PointerEvents: core.PointerEventsNone,
+		},
+		Children: []core.Node{
+			core.Canvas{
+				TestID: "specMain",
+				Style:  core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+				Draw: func(d *core.Drawing, size core.Size) {
+					drawSpectrum(d, size, st)
+				},
+			},
+		},
+	}
+}
+
+const specBarsMax = 96
+
+// specSeed 是原型 seedFor 的 FNV-1a 变体（固定可复现）。
+func specSeed(s string) uint32 {
+	h := uint32(2166136261)
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	return h % 2147483647
+}
+
+// drawSpectrum 在 4Hz 假节拍下画近似包络（暂停冻结：暂停时 tick 不再推进 frame）。
+func drawSpectrum(d *core.Drawing, size core.Size, st *state) {
+	w, h := float32(size.Width), float32(size.Height)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	frame := st.frame.Get()
+	_ = st.playing.Get()
+	name := st.title.Get()
+
+	n := int(math.Round(float64(w / 4.4)))
+	if n < 44 {
+		n = 44
+	}
+	if n > specBarsMax {
+		n = specBarsMax
+	}
+	bw := float32(math.Floor(float64((w / float32(n)) * 0.58)))
+	if bw < 1 {
+		bw = 1
+	}
+	if bw > 2 {
+		bw = 2
+	}
+
+	seed := specSeed(name + "|v4")
+	bpm := float32(92 + int(specSeed(name)%76))
+	energy := float32(1.0)
+	state := seed
+	rnd := func() float32 {
+		state = (state*1103515245 + 12345) & 0x7fffffff
+		return float32(state) / float32(0x7fffffff)
+	}
+	var phase, amp, wob [specBarsMax]float32
+	for i := 0; i < specBarsMax; i++ {
+		phase[i] = rnd() * 6.283
+		amp[i] = energy * (0.35 + rnd()*0.65) * (1 - float32(i)/(float32(specBarsMax)*1.6))
+		wob[i] = 0.5 + rnd()
+	}
+
+	base := h - 1
+	areaH := base - 2
+	slot := w / float32(n)
+	beat := float32(frame) * 0.25 * (bpm / 60) * 6.2831855
+
+	// 底部基线（TTPlayer 式 1px）。
+	d.SetFillColor(core.RGBA(0x3C424E, 0.10)).FillRect(0, base, w, 1)
+
+	grad := core.CanvasLinear(0, base, 0, base-areaH,
+		core.GradientStop{Offset: 0, Color: core.RGB(0x1B6E5F)},
+		core.GradientStop{Offset: 0.45, Color: core.RGB(0x2F9E8F)},
+		core.GradientStop{Offset: 0.72, Color: core.RGB(0x5FD9C6)},
+		core.GradientStop{Offset: 0.90, Color: core.RGB(0x8FE8DA)},
+		core.GradientStop{Offset: 1, Color: core.RGB(0xD8F8F2)},
+	)
+	vals := make([]float32, n)
+	d.SetAlpha(0.14).SetFillGradient(grad)
+	for i := 0; i < n; i++ {
+		env := 0.5 + 0.5*float32(math.Sin(float64(beat*wob[i]+phase[i])))
+		hi := 0.55 + 0.45*float32(math.Sin(float64(beat*2.7+phase[i]*1.7)))
+		v := amp[i] * (env*0.72 + hi*0.28)
+		if v < 0 {
+			v = 0
+		}
+		if v > 1 {
+			v = 1
+		}
+		vals[i] = v
+		bh := float32(math.Round(float64(v * areaH)))
+		x := float32(math.Round(float64(float32(i)*slot + (slot-bw)/2)))
+		if bh > 0 {
+			d.FillRect(x, base-bh, bw, bh)
+		}
+	}
+	d.SetAlpha(1)
+
+	// 柱顶峰值保持小点（近似：略高于当前柱）。
+	d.SetFillColor(core.RGBA(0x282E3A, 0.16))
+	for i := 0; i < n; i++ {
+		pv := vals[i] + 0.08
+		if pv > 1 {
+			pv = 1
+		}
+		py := base - float32(math.Round(float64(pv*areaH)))
+		if py < base-1 {
+			x := float32(math.Round(float64(float32(i)*slot + (slot-bw)/2)))
+			d.FillRect(x, py, bw, 1)
+		}
+	}
+}
+
+// nowInfo 是封面 + 曲名/收藏 + 作者行 + 五圆钮/音量。
+func nowInfo(st *state) core.Node {
+	return core.View{
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignStretch, Gap: 12,
+			MinHeight: core.Pt(96), Position: core.Relative, ZIndex: 1,
+		},
 		Children: []core.Node{
 			core.View{
-				TestID: "cover",
-				Style: core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 8,
-					Gradients:  []core.Gradient{core.LinearGradient(135, core.RGB(colorAccent), core.RGB(0x0e7490))},
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{core.Icon{SVG: lucide.Music(), Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), Color: core.RGB(colorBG)}}},
+				TestID: "coverBox",
+				Style: core.Style{
+					Width: core.Pt(96), Height: core.Pt(96), CornerRadius: 8, Overflow: core.Hidden,
+					Gradients:   coverGradient(),
+					BorderWidth: 1, BorderColor: core.RGBA(0x0F172A, 0.06),
+					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: core.RGBA(0x000000, 0.22)}},
+				},
 			},
-			core.View{Style: core.Style{FlexGrow: 1, Direction: core.Column, Gap: 3}, Children: []core.Node{
-				core.Text{TestID: "title", ContentFunc: st.title.Get, Style: core.Style{FontSize: 16, FontWeight: core.FontWeightBold, Color: core.RGB(colorText)}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail},
-				core.Text{TestID: "artist", ContentFunc: func() string { return st.artist.Get() + " · " + st.album.Get() }, Style: core.Style{FontSize: 12, Color: core.RGB(colorMuted)}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail},
-			}},
+			core.View{
+				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Gap: 5},
+				Children: []core.Node{
+					// 第一行：曲名（marquee 位置）+ ♥ 收藏
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.View{
+								TestID: "mqBox",
+								Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Overflow: core.Hidden},
+								Children: []core.Node{
+									core.Text{
+										TestID:      "mqText",
+										ContentFunc: st.title.Get,
+										Style: core.Style{
+											FontSize: 15, FontWeight: core.FontWeightSemibold,
+											Color: core.RGB(cText1), LetterSpacing: 0.2, LineHeight: 20,
+										},
+										MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+									},
+								},
+							},
+							base.Button{
+								TestID: "btnFav",
+								OnPress: func(core.PressEvent) {
+									st.fav.Set(!st.fav.GetUntracked())
+								},
+								StyleFunc: func() core.Style {
+									s := core.Style{
+										Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 999,
+										AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+										Hover: &core.Style{Background: core.RGB(cSurface2)},
+									}
+									if st.fav.Get() {
+										s.Background = colAccentSoft()
+									}
+									return s
+								},
+								Children: []core.Node{
+									core.Icon{
+										SVG: lucide.Heart(),
+										StyleFunc: func() core.Style {
+											c := colText3()
+											if st.fav.Get() {
+												c = core.RGB(cAccentHi)
+											}
+											return core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: c}
+										},
+									},
+								},
+							},
+						},
+					},
+					// 第二行：艺术家 · 专辑 · 年份（原型用 Span 分色；NSGo 无头模型不展开 Span.ContentFunc，
+					// 这里用两个 Text 拼一行，颜色口径与原型一致）。
+					core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							core.Text{
+								TestID:      "niArtist",
+								ContentFunc: st.artist.Get,
+								Style:       core.Style{FontSize: 11, LineHeight: 15, Color: colText2()},
+								MaxLines:    1, EllipsizeMode: core.EllipsizeTail,
+							},
+							core.Text{
+								ContentFunc: func() string {
+									return " · " + st.album.Get() + " · " + fmt.Sprintf("%d", st.year.Get())
+								},
+								Style:    core.Style{FontSize: 11, LineHeight: 15, Color: colText3()},
+								MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+							},
+						},
+					},
+					nowCtrl(st),
+				},
+			},
 		},
 	}
 }
 
-// progressBar 是假进度条。
-func progressBar(cx *core.Scope, st *state) core.Node {
-	return core.View{Style: core.Style{Direction: core.Column, Gap: 6}, Children: []core.Node{
-		core.View{TestID: "progress-track", Style: core.Style{Height: core.Pt(6), CornerRadius: 999, Background: core.RGB(colorSurface), Overflow: core.Hidden},
-			Children: []core.Node{core.View{TestID: "progress-fill", StyleFunc: func() core.Style {
-				frac := float32(float64(st.elapsed.Get()) / float64(fakeTotal))
-				return core.Style{Width: core.Pct(100 * frac), Height: core.Pt(6), CornerRadius: 999, Background: core.RGB(colorAccent)}
-			}}}},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
-			core.Text{TestID: "clock", ContentFunc: func() string { return clockText(st.elapsed.Get()) }, Style: smallMuted()},
-			core.Text{Content: clockText(fakeTotal), Style: smallMuted()},
-		}},
-	}}
-}
-
-// transportRow 是占位播放钮组（上一首/播放暂停/下一首）。
-func transportRow(cx *core.Scope, st *state) core.Node {
-	iconBtn := func(svg *core.SVG, testID string, onPress func()) core.Node {
-		return base.Button{TestID: testID, OnPress: func(core.PressEvent) { onPress() },
-			Style: core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 999, Background: core.RGB(colorSurface),
+// nowCtrl 是播放控制行：随机 / 上一首 / 播放暂停 / 下一首 / 模式 + 音量。
+func nowCtrl(st *state) core.Node {
+	circleBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, size core.Points, iconSize core.Points, bordered bool, onPress func()) core.Node {
+		return base.Button{
+			TestID: testID,
+			OnPress: func(core.PressEvent) {
+				if onPress != nil {
+					onPress()
+				}
+			},
+			Style: core.Style{
+				Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 999,
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				Active: &core.Style{Background: core.RGBA(colorAccent, 0.25)}},
-			Children: []core.Node{core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.RGB(colorText)}}}}
-	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14}, Children: []core.Node{
-		iconBtn(lucide.SkipBack(), "prev", func() { st.elapsed.Set(0); publishNowPlaying(cx, st) }),
-		base.Button{TestID: "play-pause",
-			OnPress: func(core.PressEvent) { setPlaying(cx, st, !st.playing.Get()) },
-			Style: core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: 999, Background: core.RGB(colorAccent),
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				Active: &core.Style{Opacity: core.Alpha(0.85)}},
-			Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
-				if st.playing.Get() {
-					return lucide.Pause()
-				}
-				return lucide.Play()
-			}, Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), Color: core.RGB(colorBG)}}}},
-		iconBtn(lucide.SkipForward(), "next", func() { st.elapsed.Set(0); publishNowPlaying(cx, st) }),
-	}}
-}
-
-// spectrumRow 是频谱占位动画条（V1 的动画能力证明）。
-func spectrumRow(cx *core.Scope, st *state) core.Node {
-	bars := make([]core.Node, 0, barCount)
-	for i := range barCount {
-		i := i
-		bars = append(bars, core.View{StyleFunc: func() core.Style {
-			h := core.Pt(4)
-			if st.playing.Get() {
-				h = core.Pt(barHeight(st.frame.Get(), i))
-			}
-			return core.Style{Width: core.Pt(14), Height: h, CornerRadius: 6,
-				Background: core.RGBA(colorAccent, 0.85)}
-		}})
-	}
-	return core.View{TestID: "spectrum", Style: core.Style{Height: core.Pt(44), Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifySpaceBetween, Padding: core.Edges{Right: 6, Left: 6}},
-		Children: bars}
-}
-
-// dropList 显示 V2 拖入的路径列表（只验证拿得到路径）。
-func dropList(cx *core.Scope, st *state, over func() bool) core.Node {
-	return core.View{TestID: "drop-zone", StyleFunc: func() core.Style {
-		s := core.Style{FlexGrow: 1, Direction: core.Column, Gap: 6, Padding: core.All(10), CornerRadius: 8,
-			Background: core.RGB(colorSurface), BorderWidth: 1, BorderStyle: core.BorderDashed, BorderColor: core.RGBA(colorMuted, 0.5)}
-		if over() {
-			s.BorderColor = core.RGB(colorAccent)
-		}
-		return s
-	}, Children: []core.Node{
-		core.Text{ContentFunc: func() string {
-			n := len(st.dropped.Get())
-			if n == 0 {
-				return "把音频文件拖进来（V2 验证）"
-			}
-			return "拖入 " + itoa(n) + " 个文件："
-		}, Style: smallMuted()},
-		core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-			core.View{TestID: "drop-list", Style: core.Style{Direction: core.Column, Gap: 4}, Children: func() []core.Node {
-				var rows []core.Node
-				for _, p := range st.dropped.Get() {
-					rows = append(rows, core.Text{Content: shortHome(p), Style: core.Style{FontSize: 11, Color: core.RGB(colorText)}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail})
-				}
-				if rows == nil {
-					rows = append(rows, core.Text{Content: "…支持 mp3 / flac / m4a / wav…", Style: smallMuted()})
-				}
-				return rows
-			}()},
-		}},
-	}}
-}
-
-// statusFooter 汇总 V4/V5 与持久层骨架状态。
-func statusFooter(cx *core.Scope, st *state) core.Node {
-	return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
-		transportRow(cx, st),
-		core.Text{TestID: "device-status", ContentFunc: st.devices.Get, Style: smallMuted()},
-		core.Text{TestID: "media-status", ContentFunc: func() string { return "系统命令: " + st.lastCmd.Get() }, Style: smallMuted()},
-		core.Text{TestID: "db-status", ContentFunc: func() string { return "SQLite: " + st.dbInfo.Get() }, Style: smallMuted()},
-	}}
-}
-
-// miniView 是 V3 的 mini 面板（约 320×204），与主窗共享同一组 signal。
-func miniView(cx *core.Scope, st *state) core.Node {
-	return core.View{TestID: "mini-root", Style: core.Style{Width: core.Pt(320), Height: core.Pt(204), Direction: core.Column,
-		Padding: core.Symmetric(14, 16), Gap: 10, Background: core.RGB(colorBG), Color: core.RGB(colorText)},
-		Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-				dot(colorAccent, 8),
-				core.Text{Content: "SwallowMusic mini", Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold}},
-				core.View{Style: core.Style{FlexGrow: 1}},
-				core.Text{Content: miniKey, Style: smallMuted()},
-			}},
-			core.Text{TestID: "mini-title", ContentFunc: st.title.Get, Style: core.Style{FontSize: 14, FontWeight: core.FontWeightBold}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail},
-			core.View{TestID: "mini-progress", Style: core.Style{Height: core.Pt(4), CornerRadius: 999, Background: core.RGB(colorSurface), Overflow: core.Hidden},
-				Children: []core.Node{core.View{StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pct(100 * float32(float64(st.elapsed.Get())/float64(fakeTotal))), Height: core.Pt(4), CornerRadius: 999, Background: core.RGB(colorAccent)}
-				}}}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.Text{TestID: "mini-clock", ContentFunc: func() string { return clockText(st.elapsed.Get()) + " / " + clockText(fakeTotal) }, Style: smallMuted()},
-				core.View{Style: core.Style{FlexGrow: 1}},
-				base.Button{TestID: "mini-play", OnPress: func(core.PressEvent) { setPlaying(cx, st, !st.playing.Get()) },
-					Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 999, Background: core.RGB(colorAccent),
-						AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-					Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
-						if st.playing.Get() {
-							return lucide.Pause()
-						}
-						return lucide.Play()
-					}, Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.RGB(colorBG)}}}},
-				base.Button{TestID: "mini-open", OnPress: func(core.PressEvent) {
-					if st.main != nil {
-						st.main.Show()
-						st.main.Focus()
+				Hover:  &core.Style{Background: core.RGB(cSurface2)},
+				Active: &core.Style{Opacity: core.Alpha(0.88)},
+				BorderWidth: func() core.Points {
+					if bordered {
+						return 1
 					}
-				}, Style: core.Style{Width: core.Pt(40), Height: core.Pt(40), CornerRadius: 999, Background: core.RGB(colorSurface),
-					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-					Children: []core.Node{core.Icon{SVG: lucide.ListMusic(), Style: core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: core.RGB(colorText)}}}},
-			}},
-		}}
+					return 0
+				}(),
+				BorderColor: func() core.Color {
+					if bordered {
+						return core.RGB(cBorder)
+					}
+					return core.Transparent
+				}(),
+			},
+			Children: []core.Node{
+				core.Icon{
+					SVG: svg, SVGFunc: svgFunc,
+					Style: func() core.Style {
+						return core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: colText2()}
+					}(),
+				},
+			},
+		}
+	}
+
+	playBtn := base.Button{
+		TestID: "play-pause",
+		OnPress: func(core.PressEvent) {
+			setPlaying(st, !st.playing.GetUntracked())
+		},
+		StyleFunc: func() core.Style {
+			bg := core.RGB(cAccent)
+			if st.playing.Get() {
+				bg = core.RGB(cAccentHi)
+			}
+			return core.Style{
+				Width: core.Pt(36), Height: core.Pt(36), CornerRadius: 999,
+				Background:     bg,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				Shadows:        []core.BoxShadow{{Offset: core.Point{Y: 4}, Blur: 14, Spread: -4, Color: core.RGBA(cAccent, 0.55)}},
+				Hover:          &core.Style{Opacity: core.Alpha(0.92)},
+				Active:         &core.Style{Opacity: core.Alpha(0.84)},
+			}
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVGFunc: func() *core.SVG {
+					if st.playing.Get() {
+						return lucide.Pause()
+					}
+					return lucide.Play()
+				},
+				StyleFunc: func() core.Style {
+					c := core.RGB(0xFFFFFF)
+					if st.playing.Get() {
+						c = core.RGB(0x06251F)
+					}
+					return core.Style{Width: core.Pt(18), Height: core.Pt(18), Color: c}
+				},
+			},
+		},
+	}
+
+	modeBtn := circleBtn("btnMode", nil, func() *core.SVG {
+		m := st.mode.Get()
+		if m < 0 || m >= len(fakeModes) {
+			m = 0
+		}
+		return fakeModes[m].Icon()
+	}, 30, 14, false, func() {
+		st.mode.Set((st.mode.GetUntracked() + 1) % len(fakeModes))
+	})
+
+	volFill := core.View{
+		TestID: "volFill",
+		StyleFunc: func() core.Style {
+			s := core.Style{Height: core.Pt(5), CornerRadius: 999}
+			if st.muted.Get() {
+				s.Width = core.Pct(0)
+				s.Background = colText3()
+			} else {
+				s.Width = core.Pct(62)
+				s.Gradients = accentFill()
+			}
+			return s
+		},
+	}
+
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 2}},
+		Children: []core.Node{
+			circleBtn("btnShuffle", lucide.Shuffle(), nil, 30, 14, false, nil),
+			circleBtn("btnPrev", lucide.ChevronsLeft(), nil, 30, 14, true, func() { prevTrack(st) }),
+			playBtn,
+			circleBtn("btnNext", lucide.ChevronsRight(), nil, 30, 14, true, func() { nextTrack(st) }),
+			modeBtn,
+			core.View{
+				TestID: "ncVol",
+				Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(70), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Margin: core.Edges{Left: 2}},
+				Children: []core.Node{
+					core.View{
+						TestID: "volBar",
+						Style: core.Style{
+							FlexGrow: 1, MinWidth: core.Pt(46), Height: core.Pt(5), CornerRadius: 999,
+							Background: core.RGB(cSurface2), Overflow: core.Hidden,
+							Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+						},
+						Children: []core.Node{volFill},
+					},
+					base.Button{
+						TestID: "btnVolIcon",
+						OnPress: func(core.PressEvent) {
+							st.muted.Set(!st.muted.GetUntracked())
+						},
+						Style: core.Style{
+							Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 6,
+							AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+							Hover: &core.Style{Background: core.RGB(cSurface2)},
+						},
+						Children: []core.Node{
+							core.Icon{
+								SVGFunc: func() *core.SVG {
+									if st.muted.Get() {
+										return lucide.VolumeX()
+									}
+									return lucide.Volume2()
+								},
+								StyleFunc: func() core.Style {
+									c := colText2()
+									if st.muted.Get() {
+										c = core.RGB(cStateWarn)
+									}
+									return core.Style{Width: core.Pt(15), Height: core.Pt(15), Color: c}
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+// progRow 是进度行：当前时间 — 进度轨 — 总时长。
+func progRow(st *state) core.Node {
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Position: core.Relative, ZIndex: 1},
+		Children: []core.Node{
+			core.Text{TestID: "timeNow", ContentFunc: func() string { return clockText(st.elapsed.Get()) }, Style: mono10Text3()},
+			core.View{
+				TestID: "progress",
+				Style: core.Style{
+					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(5), CornerRadius: 999,
+					Background: core.RGB(cSurface2), Overflow: core.Hidden,
+					Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+				},
+				Children: []core.Node{
+					core.View{
+						TestID: "progressFill",
+						StyleFunc: func() core.Style {
+							total := float64(st.total.Get())
+							if total <= 0 {
+								total = float64(fakeTotal)
+							}
+							frac := float32(float64(st.elapsed.Get()) / total)
+							if frac < 0 {
+								frac = 0
+							}
+							if frac > 1 {
+								frac = 1
+							}
+							return core.Style{
+								Width: core.Pct(frac * 100), Height: core.Pt(5), CornerRadius: 999,
+								Gradients: accentFill(),
+							}
+						},
+					},
+				},
+			},
+			core.Text{TestID: "timeTotal", ContentFunc: func() string { return clockText(st.total.Get()) }, Style: mono10Text3()},
+		},
+	}
+}
+
+// panelList 是列表面板：tab 行 → 列头 → 曲目列表 → 底部工具条。
+func panelList(cx *core.Scope, st *state) core.Node {
+	return core.View{
+		TestID: "panelList",
+		Style: core.Style{
+			FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column, Gap: 7,
+			Background: core.RGB(cWinBg),
+			Padding:    core.Edges{Top: 9, Right: 12, Bottom: 10, Left: 12},
+		},
+		Children: []core.Node{
+			tabsRow(),
+			listHead(),
+			listBody(cx, st),
+			listTools(cx, st),
+		},
+	}
+}
+
+// tabsRow 是「我的收藏 / 音乐库 / 播放队列」+ 右侧汇总（7首 · 00:31:04 · 584.81MB）。
+func tabsRow() core.Node {
+	tab := func(testID, label string, on bool) core.Node {
+		s := core.Style{
+			Height: core.Pt(26), Padding: core.Edges{Left: 11, Right: 11}, CornerRadius: 999,
+			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Hover: &core.Style{Background: core.RGB(cSurface2)},
+		}
+		ts := core.Style{FontSize: 11, Color: colText3()}
+		if on {
+			s.Background = core.RGB(cAccent)
+			s.Gradients = []core.Gradient{core.LinearGradient(90, core.RGB(cAccent), core.RGB(cAccent))}
+			s.Hover = nil
+			ts.Color = core.RGB(0xFFFFFF)
+			ts.FontWeight = core.FontWeightSemibold
+		}
+		return base.Button{
+			TestID: testID,
+			Style:  s,
+			Children: []core.Node{
+				core.Text{Content: label, Style: ts, MaxLines: 1},
+			},
+		}
+	}
+	sum, size := queueSummary()
+	return core.View{
+		TestID: "tabs",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26)},
+		Children: []core.Node{
+			tab("tabFav", "我的收藏", false),
+			tab("tabLibrary", "音乐库", false),
+			tab("tabQueue", "播放队列", true),
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+				Children: []core.Node{
+					core.Text{TestID: "lmSum", Content: sum, Style: mono10Text3()},
+					core.Text{Content: "·", Style: core.Style{FontSize: 10, Color: core.RGBA(0x12161D, 0.21)}},
+					core.Text{TestID: "lmSize", Content: size, Style: mono10Text3()},
+				},
+			},
+		},
+	}
+}
+
+// listHead 是列头：# / 标题·艺术家 / 格式 / 时长。
+func listHead() core.Node {
+	cell := func(label string, width core.Points, flex bool, align core.TextAlign) core.Node {
+		s := core.Style{FontSize: 10, Color: colText3(), TextAlign: align}
+		if flex {
+			s.FlexGrow = 1
+			s.MinWidth = core.Pt(0)
+		} else {
+			s.Width = core.Pt(width)
+		}
+		return core.Text{Content: label, Style: s, MaxLines: 1}
+	}
+	return core.View{
+		TestID: "listHead",
+		Style: bottomDivider(core.Style{
+			Height: core.Pt(22), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			Padding: core.Edges{Left: 6, Right: 8},
+		}, colHairline()),
+		Children: []core.Node{
+			cell("#", 22, false, core.TextAlignCenter),
+			cell("标题 / 艺术家", 0, true, core.TextAlignStart),
+			cell("格式", 52, false, core.TextAlignCenter),
+			cell("时长", 38, false, core.TextAlignEnd),
+		},
+	}
+}
+
+// listBody 是带边框的曲目滚动区 + 隐藏空态卡。
+func listBody(cx *core.Scope, st *state) core.Node {
+	rows := make([]core.Node, 0, len(queueTracks))
+	for i, t := range queueTracks {
+		rows = append(rows, queueRow(t, i))
+	}
+	return core.View{
+		TestID: "lBody",
+		Style: core.Style{
+			FlexGrow: 1, MinHeight: core.Pt(110), Position: core.Relative, Direction: core.Column,
+		},
+		Children: []core.Node{
+			core.Scroll{
+				TestID:        "listBody",
+				HideIndicator: true,
+				Style: core.Style{
+					FlexGrow: 1, MinHeight: core.Pt(0),
+					Background: core.RGB(cListBg), BorderWidth: 1, BorderColor: colHairline(),
+					CornerRadius: 8, Padding: core.All(2),
+				},
+				Children: rows,
+			},
+			emptyState(),
+		},
+	}
+}
+
+// queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。
+func queueRow(t fakeTrack, i int) core.Node {
+	cur := t.CurrentSong
+	row := core.Style{
+		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+		MinHeight: core.Pt(38), Padding: core.Edges{Top: 3, Right: 8, Bottom: 3, Left: 6},
+		CornerRadius: 6,
+	}
+	if i%2 == 1 {
+		row.Background = core.RGB(cListAlt)
+	}
+	if cur {
+		row.Background = colAccentSoft12()
+		row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+	} else {
+		hover := row
+		hover.Background = core.RGB(cListHover)
+		row.Hover = &core.Style{Background: core.RGB(cListHover)}
+	}
+
+	var num core.Node
+	if cur {
+		// 当前行：4 根均衡器柱（原型 eq，静态高度仿截图）。
+		heights := []core.Points{6, 11, 8, 13}
+		eq := make([]core.Node, 0, 4)
+		for _, hh := range heights {
+			eq = append(eq, core.View{
+				Style: core.Style{Width: core.Pt(2.5), Height: core.Pt(hh), CornerRadius: 1, Background: core.RGB(cAccentHi)},
+			})
+		}
+		num = core.View{
+			TestID: "row-eq",
+			Style: core.Style{
+				Width: core.Pt(22), Height: core.Pt(14), FlexShrink: core.NoShrink,
+				Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyCenter, Gap: 1.5,
+			},
+			Children: eq,
+		}
+	} else {
+		num = core.Text{
+			Content: fmt.Sprintf("%02d", i+1),
+			Style: core.Style{
+				Width: core.Pt(22), FlexShrink: core.NoShrink, FontSize: 11, FontFamily: core.FontMonospace,
+				Color: colText3(), TextAlign: core.TextAlignCenter,
+			},
+		}
+	}
+
+	titleWeight := core.FontWeightSemibold
+	if cur {
+		titleWeight = core.FontWeightBold
+	}
+	nm := core.View{
+		Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column},
+		Children: []core.Node{
+			core.Text{
+				Content: fmt.Sprintf("%s - %s", t.Artist, t.Title),
+				Style: core.Style{
+					FontSize: 12, FontWeight: titleWeight, Color: core.RGB(cText1), LineHeight: 18,
+				},
+				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			},
+			core.Text{
+				Content: metaLine(t),
+				Style: core.Style{
+					FontSize: 10, Color: colText3(), LineHeight: 15,
+				},
+				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			},
+		},
+	}
+
+	// 格式徽标：外层固定 52 宽居中，内层贴字描边（无取色值时只留弱文本）。
+	fmtTextStyle := core.Style{FontSize: 10, FontFamily: core.FontMonospace, LetterSpacing: 0.4}
+	badgeStyle := core.Style{
+		Padding:      core.Edges{Top: 1, Right: 2, Bottom: 1, Left: 2},
+		CornerRadius: 4, BorderWidth: 1, BorderColor: core.Transparent,
+	}
+	if t.BadgeColor != 0 {
+		fmtTextStyle.Color = core.RGB(t.BadgeColor)
+		badgeStyle.BorderColor = core.RGBA(t.BadgeColor, 0.33)
+	} else {
+		fmtTextStyle.Color = colText3()
+	}
+	fm := core.View{
+		Style: core.Style{Width: core.Pt(52), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		Children: []core.Node{
+			core.View{
+				Style: badgeStyle,
+				Children: []core.Node{
+					core.Text{Content: t.Fmt, Style: fmtTextStyle, MaxLines: 1},
+				},
+			},
+		},
+	}
+
+	dur := core.Text{
+		Content: fmtDur(t.Dur),
+		Style: core.Style{
+			Width: core.Pt(38), FlexShrink: core.NoShrink, FontSize: 11, FontFamily: core.FontMonospace,
+			Color: colText3(), TextAlign: core.TextAlignEnd,
+		},
+	}
+
+	return core.View{
+		TestID:   "row-" + t.ID,
+		Style:    row,
+		Children: []core.Node{num, nm, fm, dur},
+	}
+}
+
+// emptyState 是 R03/R05 空态卡（P3-2R 静态骨架不触发，保留结构供映射）。
+func emptyState() core.Node {
+	return core.View{
+		TestID: "emptyState",
+		Style: core.Style{
+			Position: core.Absolute, Top: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Left: core.Pt(0),
+			Display: core.DisplayNone, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Direction: core.Column, AlignItems: core.AlignCenter, Gap: 6,
+					Padding:    core.Edges{Top: 22, Right: 30, Bottom: 22, Left: 30},
+					Background: core.RGB(cPanel), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
+					BorderStyle: core.BorderDashed, CornerRadius: 10,
+				},
+				Children: []core.Node{
+					core.View{TestID: "emptyIcon", Children: []core.Node{iconNode(lucide.ListMusic(), 24, colText3())}},
+					core.Text{TestID: "emptyTitle", Content: "队列是空的", Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(cText1)}},
+					core.Text{TestID: "emptySub", Content: "切到音乐库双击曲目，或把文件拖进来", Style: core.Style{FontSize: 10, Color: colText3(), TextAlign: core.TextAlignCenter}},
+					base.Button{
+						TestID: "btnGoLibrary",
+						Style: core.Style{
+							Height: core.Pt(24), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+							Background: core.RGB(cAccent), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+						},
+						Children: []core.Node{core.Text{Content: "切到音乐库", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xFFFFFF)}}},
+					},
+				},
+			},
+		},
+	}
+}
+
+// listTools 是底部工具条：+ − ↑ ↓ list-x ｜ 快速搜索 ｜ 歌词开关。
+func listTools(cx *core.Scope, st *state) core.Node {
+	tbtn := func(testID string, svg *core.SVG, disabled bool, onPress func()) core.Node {
+		s := core.Style{
+			Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 7,
+			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Hover:  &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus()},
+			Active: &core.Style{Opacity: core.Alpha(0.88)},
+		}
+		if disabled {
+			s.Opacity = core.Alpha(0.38)
+			s.Hover = nil
+		}
+		return base.Button{
+			TestID:   TestIDOr(testID),
+			Disabled: func() bool { return disabled },
+			OnPress: func(core.PressEvent) {
+				if onPress != nil {
+					onPress()
+				}
+			},
+			Style: s,
+			Children: []core.Node{
+				core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: colText2()}},
+			},
+		}
+	}
+
+	quickClear := base.Button{
+		TestID:  "quickClear",
+		OnPress: func(core.PressEvent) { st.query.Set("") },
+		StyleFunc: func() core.Style {
+			if st.query.Get() == "" {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{
+				Width: core.Pt(18), Height: core.Pt(18), CornerRadius: 999,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{Background: core.RGB(cSurface2)},
+			}
+		},
+		Children: []core.Node{
+			iconNode(lucide.X(), 11, colText3()),
+		},
+	}
+
+	lyricPill := base.Button{
+		TestID:  "btnLyricPanel",
+		OnPress: func(core.PressEvent) { toggleLyric(cx, st) },
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Height: core.Pt(26), FlexShrink: core.NoShrink,
+				Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 999,
+				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
+				Hover: &core.Style{Background: core.RGB(cSurface2)},
+			}
+			if st.lyricOpen.Get() {
+				s.Background = colAccentSoft()
+				s.Hover = &core.Style{Background: colAccentSoft()}
+			}
+			return s
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.TextAlignStart(),
+				StyleFunc: func() core.Style {
+					c := colText3()
+					if st.lyricOpen.Get() {
+						c = core.RGB(cAccentHi)
+					}
+					return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+				},
+			},
+			core.Text{
+				ContentFunc: func() string {
+					if st.lyricOpen.Get() {
+						return "隐藏歌词"
+					}
+					return "歌词秀"
+				},
+				StyleFunc: func() core.Style {
+					c := colText3()
+					if st.lyricOpen.Get() {
+						c = core.RGB(cAccentHi)
+					}
+					return core.Style{FontSize: 11, Color: c}
+				},
+				MaxLines: 1,
+			},
+		},
+	}
+
+	return core.View{
+		TestID: "listTools",
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Edges{Top: 1},
+		},
+		Children: []core.Node{
+			tbtn("btnTbAdd", lucide.Plus(), false, nil),
+			tbtn("btnTbRemove", lucide.Minus(), true, nil),
+			core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Background: core.RGB(cBorder), Margin: core.Edges{Left: 3, Right: 3}}},
+			tbtn("btnTbUp", lucide.ArrowUp(), true, nil),
+			tbtn("btnTbDown", lucide.ArrowDown(), true, nil),
+			tbtn("btnClearQueue", lucide.ListX(), false, nil),
+			core.View{
+				TestID: "quickBox",
+				Style: core.Style{
+					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+					Padding:    core.Edges{Left: 7, Right: 7},
+					Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder), CornerRadius: 8,
+				},
+				Children: []core.Node{
+					iconNode(lucide.Search(), 13, colText3()),
+					core.Input{
+						TestID:      "quickInput",
+						Placeholder: "快速搜索（⌘F）",
+						Value:       st.query.Get,
+						OnChange:    func(text string) { st.query.Set(text) },
+						Style: core.Style{
+							FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11,
+							Color: core.RGB(cText1), PlaceholderColor: colText3(),
+							Background: core.Transparent, Padding: core.All(0),
+						},
+					},
+					quickClear,
+				},
+			},
+			core.Text{TestID: "quickCount", Style: core.Style{Display: core.DisplayNone}},
+			lyricPill,
+		},
+	}
+}
+
+// dropOverlay 是拖入文件遮罩（V2 钩子；原型 R05 样式：虚线框 + 中央卡）。
+func dropOverlay(over func() bool) core.Node {
+	return core.View{
+		TestID: "drop-zone",
+		StyleFunc: func() core.Style {
+			if !over() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{
+				Position: core.Absolute,
+				Top:      core.Pt(12), Right: core.Pt(12), Bottom: core.Pt(12), Left: core.Pt(12),
+				ZIndex:     60,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				CornerRadius: 18, BorderWidth: 2, BorderStyle: core.BorderDashed, BorderColor: core.RGB(cAccent),
+				Background: core.RGBA(cBg, 0.55),
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				TestID: "dropCard",
+				Style: core.Style{
+					Direction: core.Column, AlignItems: core.AlignCenter, Gap: 5,
+					Padding:    core.Edges{Top: 16, Right: 26, Bottom: 16, Left: 26},
+					Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: colFocus(),
+					CornerRadius: 10, Shadows: shadowL2(),
+				},
+				Children: []core.Node{
+					core.Text{Content: "松开以加入队列", Style: core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(cText1)}},
+					core.Text{Content: "支持 MP3/AAC/ALAC/FLAC/WAV/AIFF/OGG/Opus", Style: core.Style{FontSize: 10, Color: colText3()}},
+				},
+			},
+		},
+	}
+}
+
+// dropBanner 是拖入完成后的顶部提示条（V2 可观测：路径列表；原型中为 toast，此处留在窗内）。
+func dropBanner(st *state) core.Node {
+	return core.View{
+		TestID: "drop-list",
+		StyleFunc: func() core.Style {
+			base := core.Style{
+				Position: core.Absolute, Top: core.Pt(40), Right: core.Pt(12), Left: core.Pt(12),
+				ZIndex: 50, Direction: core.Column, Gap: 2,
+				Padding:    core.Edges{Top: 7, Right: 10, Bottom: 7, Left: 10},
+				Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+				CornerRadius: 10, Shadows: shadowL2(),
+			}
+			if len(st.dropped.Get()) == 0 {
+				base.Display = core.DisplayNone
+				return base
+			}
+			return base
+		},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: func() string {
+					n := len(st.dropped.Get())
+					if n == 0 {
+						return ""
+					}
+					return "已拖入 " + fmt.Sprintf("%d", n) + " 个文件"
+				},
+				Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: core.RGB(cText1)},
+			},
+			dropPathLine(st, 0),
+			dropPathLine(st, 1),
+			dropPathLine(st, 2),
+		},
+	}
+}
+
+func dropPathLine(st *state, idx int) core.Node {
+	return core.Text{
+		ContentFunc: func() string {
+			cur := st.dropped.Get()
+			if idx >= len(cur) {
+				return ""
+			}
+			return shortHome(cur[idx])
+		},
+		Style:    core.Style{FontSize: 10, FontFamily: core.FontMonospace, Color: colText2()},
+		MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+	}
 }
 
 // trayIcon 画菜单栏图标（模板色跟随菜单栏明暗）。
 func trayIcon(cx *core.Scope, st *state) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Width: core.Pt(30), Height: core.Pt(22)},
-		Children: []core.Node{core.Icon{SVG: lucide.Music(), StyleFunc: func() core.Style {
-			c := core.RGB(0x000000)
-			if cx.Dark() {
-				c = core.RGB(0xffffff)
-			}
-			return core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: c}
-		}}}}
+	return core.View{
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Width: core.Pt(30), Height: core.Pt(22),
+		},
+		Children: []core.Node{
+			core.Icon{
+				SVG: lucide.Music(),
+				StyleFunc: func() core.Style {
+					c := core.RGB(0x000000)
+					if cx.Dark() {
+						c = core.RGB(0xFFFFFF)
+					}
+					return core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: c}
+				},
+			},
+		},
+	}
 }
 
-// publishFake 用拖入的文件名换一条假元数据（让 V2 与 V5 串起来看效果）。
+// publishFake 用拖入的文件名换一条假元数据并重置进度。
 func publishFake(cx *core.Scope, st *state, name string) {
 	st.title.Set(strings.TrimSuffix(name, filepathExt(name)))
+	st.elapsed.Set(0)
 	publishNowPlaying(cx, st)
 }
 
@@ -244,24 +1169,5 @@ func filepathExt(p string) string {
 	return ""
 }
 
-func dot(color uint32, size core.Points) core.Node {
-	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 999, Background: core.RGB(color)}}
-}
-
-func smallMuted() core.Style {
-	return core.Style{FontSize: 11, Color: core.RGB(colorMuted)}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	digits := ""
-	for n > 0 {
-		digits = string(rune('0'+n%10)) + digits
-		n /= 10
-	}
-	b = append(b, digits...)
-	return string(b)
-}
+// TestIDOr 只是可读性占位（避免与字段名冲突的三目写法）。
+func TestIDOr(s string) string { return s }

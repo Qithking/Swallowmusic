@@ -1,12 +1,13 @@
-// Command SwallowMusic —— 首日能力验证样张（06 文档第六节 V1–V5）。
+// Command SwallowMusic —— P3-2R 静态骨架（rev.6.5 原型 + 假数据）。
 //
-// 这份 main 只验证 NSGo 能否画出/接到我们要的能力，不做 R01–R20 业务：
+// 这份 main 用 NSGo 复刻定稿原型的浅色界面（主窗 / 歌词秀副窗 / 设置小窗 / mini 面板），
+// 并保留首日 V1–V5 能力验证钩子：
 //
-//	V1 无边框主窗 420×660 深色占位播放区（标题/假进度条/频谱动画条，#16161a + #2dd4bf）
-//	V2 系统文件拖入：core.View.OnFileDrop 拿 file: URL 列表，渲染到界面
-//	V3 菜单栏托盘 desktop.NewTray：左键 mini 面板（320×204 Panel），右键菜单 播放/暂停/退出
+//	V1 无边框主窗 420×660（自绘 34px 标题栏 + 播放区 + 播放队列）
+//	V2 系统文件拖入：core.View.OnFileDrop 拿 file: URL 列表，渲染到 drop-list 并在窗内提示
+//	V3 菜单栏托盘 desktop.NewTray：左键 mini 面板（320×204 Panel），右键菜单 播放/暂停/显示主界面/退出
 //	V4 启动打印输出设备数量与首个设备名（RSS 需人工运行后量）
-//	V5 Now Playing：cx.SetNowPlaying 发假曲目 + cx.OnMediaCommand 媒体键回调打日志
+//	V5 Now Playing：SetNowPlaying 发假曲目 + OnMediaCommand 媒体键回调打日志
 //	另加全局快捷键 ctrl+alt+space 切 mini 面板（R16 前置验证）
 //
 // 运行：cd app && GOPROXY=https://goproxy.cn,direct ~/go/bin/nsgo dev
@@ -15,7 +16,6 @@ package main
 import (
 	"fmt"
 	"log"
-	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,41 +31,54 @@ import (
 	"swallowmusic/internal/storage"
 )
 
-// 深色基调（原型口径）：背景 #16161a、表面 #1f1f26、强调青绿 #2dd4bf；圆角 6/8/999。
+// 窗口与面板尺寸（原型 rev.6.5 口径）。
 const (
-	colorBG      = 0x16161a
-	colorSurface = 0x1f1f26
-	colorAccent  = 0x2dd4bf
-	colorText    = 0xe8e8ec
-	colorMuted   = 0x8b8b96
-)
+	miniKey = "ctrl+alt+space" // 切换 mini 面板的全局快捷键（R16 默认表 showMiniPanel）
+	mainW   = 420
+	mainH   = 660
+	lyricW  = 300
+	lyricH  = 520
+	setW    = 560
+	setH    = 430
+	miniW   = 320
+	miniH   = 204
 
-const (
-	miniKey   = "ctrl+alt+space"  // 切换 mini 面板的全局快捷键（R16 默认表 showMiniPanel）
-	fakeTotal = 222 * time.Second // 假曲目时长：Midnight Express 3:42
-	barCount  = 12                // 频谱占位条数
+	fakeTotal = 251 * time.Second // 初始曲目「夜航」时长 4:11
 )
 
 // db 是持久层句柄；main 退出前关闭。
 var db *storage.DB
 
-// state 是样张共享状态：主窗 / mini 面板 / 托盘菜单读同一组 signal，
+// state 是骨架共享状态：主窗 / 歌词窗 / 设置窗 / mini 面板读同一组 signal，
 // 这本身就是 V3「弹层与主界面状态同步」的验证点。
 type state struct {
+	scope   *core.Scope
 	playing *core.Signal[bool]
 	title   *core.Signal[string]
 	artist  *core.Signal[string]
 	album   *core.Signal[string]
-	frame   *core.Signal[int] // 频谱动画节拍
+	year    *core.Signal[int]
+	total   *core.Signal[time.Duration]
+	frame   *core.Signal[int] // 频谱动画节拍（暂停即冻结）
 	elapsed *core.Signal[time.Duration]
-	dropped *core.Signal[[]string] // V2：拖入的音频路径
-	lastCmd *core.Signal[string]   // V5：最近一次系统媒体命令
-	devices *core.Signal[string]   // V4：NSGo 枚举的设备摘要
-	dbInfo  *core.Signal[string]   // R14 骨架：建库结果
+	fav     *core.Signal[bool]
+	mode    *core.Signal[int] // fakeModes 索引
+	muted   *core.Signal[bool]
+	query   *core.Signal[string]
 
-	main  *desktop.Window
-	mini  *desktop.Window
-	hotkv *desktop.HotKey
+	lyricOpen *core.Signal[bool]
+
+	dropped  *core.Signal[[]string] // V2：拖入的音频路径
+	dropOver *core.Signal[bool]     // V2：拖入悬停态（遮罩显隐）
+	lastCmd  *core.Signal[string]   // V5：最近一次系统媒体命令
+	devices  *core.Signal[string]   // V4：NSGo 枚举的设备摘要
+	dbInfo   *core.Signal[string]   // R14 骨架：建库结果
+
+	main     *desktop.Window
+	mini     *desktop.Window
+	lyric    *desktop.Window
+	settings *desktop.Window
+	hotkv    *desktop.HotKey
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
@@ -94,17 +107,26 @@ func main() {
 	}
 }
 
-// App 是应用壳：托盘常驻 + 无边框主窗 + mini 面板 + 全局快捷键 + Now Playing + 打开方式。
+// App 是应用壳：托盘常驻 + 无边框主窗/歌词副窗/设置小窗 + mini 面板 + 全局快捷键 + Now Playing + 打开方式。
 func App(app *core.Scope, st *state) {
 	desktop.SetShutdownMode(app, desktop.ShutdownOnExplicit) // 关主窗后仍常驻菜单栏（R11）
+	st.scope = app
 
-	st.playing = core.NewSignal(app, false)
-	st.title = core.NewSignal(app, "首日验证样张")
-	st.artist = core.NewSignal(app, "SwallowMusic")
-	st.album = core.NewSignal(app, "骨架占位")
+	st.playing = core.NewSignal(app, true)
+	st.title = core.NewSignal(app, "夜航")
+	st.artist = core.NewSignal(app, "陈屿")
+	st.album = core.NewSignal(app, "潮间带")
+	st.year = core.NewSignal(app, 2023)
+	st.total = core.NewSignal(app, fakeTotal)
 	st.frame = core.NewSignal(app, 0)
-	st.elapsed = core.NewSignal(app, time.Duration(0))
+	st.elapsed = core.NewSignal(app, 76*time.Second)
+	st.fav = core.NewSignal(app, false) // 定稿 R02 截图：当前曲目未点亮收藏
+	st.mode = core.NewSignal(app, 0)
+	st.muted = core.NewSignal(app, false)
+	st.query = core.NewSignal(app, "")
+	st.lyricOpen = core.NewSignal(app, true)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
+	st.dropOver = core.NewSignal(app, false)
 	st.lastCmd = core.NewSignal(app, "无")
 	st.devices = core.NewSignal(app, "枚举中…")
 	st.dbInfo = core.NewSignal(app, "初始化中…")
@@ -124,21 +146,90 @@ func App(app *core.Scope, st *state) {
 	st.devices.Set(summary)
 	fmt.Printf("[V4][NSGo] %s\n", summary)
 
-	// V1+V2：无边框主窗，整窗接系统文件拖入。
+	// 窗口布局：主窗 + 歌词窗（+10 间隙，顶对齐）居中为一组；设置小窗贴主窗右侧 18；
+	// mini 面板默认贴右上（macOS 菜单栏下方）。
+	vf := visibleFrame(app)
+	vw, vh := float64(vf.Size.Width), float64(vf.Size.Height)
+	ox, oy := float64(vf.Origin.X), float64(vf.Origin.Y)
+	const (
+		groupGap = 10.0
+		edgeGap  = 12.0
+	)
+	groupW := mainW + groupGap + lyricW
+	mainX := ox + (vw-groupW)/2
+	if mainX < ox+edgeGap {
+		mainX = ox + edgeGap
+	}
+	mainY := oy + (vh-mainH)/2
+	if mainY < oy+edgeGap {
+		mainY = oy + edgeGap
+	}
+	lyricX := mainX + mainW + groupGap
+	setX := mainX + mainW + 18
+	if setX+setW > ox+vw-8 {
+		setX = ox + vw - setW - 8
+	}
+	if setX < ox+8 {
+		setX = ox + 8
+	}
+	miniX := ox + vw - miniW - 16
+	if miniX < ox+8 {
+		miniX = ox + 8
+	}
+	frame := func(x, y float64, w, h core.Points) desktop.WindowFrame {
+		return desktop.WindowFrame{X: core.Points(x), Y: core.Points(y), Move: true, Width: w, Height: h}
+	}
+
+	// V1+V2：无边框主窗 420×660，整窗接系统文件拖入。
 	st.main = desktop.OpenWindow(app, desktop.WindowOptions{
-		Title: "SwallowMusic", Width: 420, Height: 660,
-		TitleBar:       desktop.TitleBarHidden,
-		TitleBarHeight: 44,
-		Constraints:    desktop.WindowConstraints{NoResize: true},
+		Title: "SwallowMusic", Width: mainW, Height: mainH,
+		Frame:       frame(mainX, mainY, mainW, mainH),
+		Key:         "main",
+		Transparent: true,
+		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
+		Constraints: desktop.WindowConstraints{NoResize: true},
 	}, func(cx *core.Scope) core.Node { return mainView(cx, st) })
 	if st.main != nil {
 		// 关闭行为口径（R11）：点关闭只隐藏，进程留在菜单栏。
 		st.main.OnClosing(app, func(c *desktop.WindowClosing) { c.Cancel(); st.main.Hide() })
 	}
 
-	// V3：mini 面板（Panel，约 320×204），失焦隐藏。
-	st.mini = desktop.OpenPanel(app, desktop.PanelOptions{Width: 320, Height: 204, HideOnBlur: true},
-		func(cx *core.Scope) core.Node { return miniView(cx, st) })
+	// 歌词秀副窗（独立小窗 300×520，标题栏关闭钮只隐藏）。
+	st.lyric = desktop.OpenWindow(app, desktop.WindowOptions{
+		Title: "歌词秀", Width: lyricW, Height: lyricH,
+		Frame:       frame(lyricX, mainY, lyricW, lyricH),
+		Key:         "lyric",
+		Transparent: true,
+		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
+		Constraints: desktop.WindowConstraints{NoResize: true},
+	}, func(cx *core.Scope) core.Node { return lyricView(cx, st) })
+	if st.lyric != nil {
+		st.lyric.OnClosing(app, func(c *desktop.WindowClosing) {
+			c.Cancel()
+			st.lyric.Hide()
+			st.lyricOpen.Set(false)
+		})
+	}
+
+	// 设置小窗（R13；独立 560×430，初始隐藏，由标题栏齿轮打开）。
+	st.settings = desktop.OpenWindow(app, desktop.WindowOptions{
+		Title: "设置", Width: setW, Height: setH,
+		Frame:       frame(setX, mainY, setW, setH),
+		Key:         "settings",
+		Hidden:      true,
+		Transparent: true,
+		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
+		Constraints: desktop.WindowConstraints{NoResize: true},
+	}, func(cx *core.Scope) core.Node { return settingsView(st) })
+	if st.settings != nil {
+		st.settings.OnClosing(app, func(c *desktop.WindowClosing) { c.Cancel(); st.settings.Hide() })
+	}
+
+	// V3：mini 面板（Panel 320×204），失焦隐藏。
+	st.mini = desktop.OpenPanel(app, desktop.PanelOptions{
+		Width: miniW, Height: miniH, HideOnBlur: true, Transparent: true,
+		Frame: frame(miniX, oy+8, miniW, miniH),
+	}, func(cx *core.Scope) core.Node { return miniView(cx, st) })
 
 	// V3：菜单栏托盘。左键弹 mini 面板，右键出菜单。
 	desktop.NewTray(app, desktop.TrayOptions{
@@ -149,8 +240,8 @@ func App(app *core.Scope, st *state) {
 		Menu: func() []desktop.MenuItem {
 			playing := st.playing.GetUntracked()
 			return []desktop.MenuItem{
-				{Label: "播放", Disabled: playing, OnSelect: func() { setPlaying(app, st, true) }},
-				{Label: "暂停", Disabled: !playing, OnSelect: func() { setPlaying(app, st, false) }},
+				{Label: "播放", Disabled: playing, OnSelect: func() { setPlaying(st, true) }},
+				{Label: "暂停", Disabled: !playing, OnSelect: func() { setPlaying(st, false) }},
 				{Label: "显示主界面", OnSelect: func() {
 					if st.main != nil {
 						st.main.Show()
@@ -197,23 +288,24 @@ func App(app *core.Scope, st *state) {
 		st.lastCmd.Set(label)
 		switch cmd.Kind {
 		case core.MediaPlay:
-			setPlaying(app, st, true)
+			setPlaying(st, true)
 		case core.MediaPause:
-			setPlaying(app, st, false)
+			setPlaying(st, false)
 		case core.MediaTogglePlayPause:
-			setPlaying(app, st, !st.playing.Get())
+			setPlaying(st, !st.playing.Get())
 		case core.MediaStop:
-			setPlaying(app, st, false)
+			setPlaying(st, false)
 			st.elapsed.Set(0)
 			app.ClearNowPlaying()
-		case core.MediaNext, core.MediaPrevious:
-			st.elapsed.Set(0)
-			publishNowPlaying(app, st)
+		case core.MediaNext:
+			nextTrack(st)
+		case core.MediaPrevious:
+			prevTrack(st)
 		case core.MediaSeek:
-			st.elapsed.Set(max(0, min(cmd.Position, fakeTotal)))
+			st.elapsed.Set(max(0, min(cmd.Position, st.total.Get())))
 			publishNowPlaying(app, st)
 		case core.MediaSkipForward:
-			st.elapsed.Set(min(fakeTotal, st.elapsed.Get()+15*time.Second))
+			st.elapsed.Set(min(st.total.Get(), st.elapsed.Get()+15*time.Second))
 			publishNowPlaying(app, st)
 		case core.MediaSkipBackward:
 			st.elapsed.Set(max(0, st.elapsed.Get()-15*time.Second))
@@ -221,16 +313,20 @@ func App(app *core.Scope, st *state) {
 		}
 	})
 
-	// 假时钟：4Hz 推频谱动画，播放时推进假进度并发布 Now Playing（≤250ms 刷新口径）。
+	// 假时钟：4Hz 推频谱动画（仅播放时），播放时推进假进度并发布 Now Playing（≤250ms 刷新口径）。
 	var tick func()
 	tick = func() {
 		if app.Disposed() {
 			return
 		}
-		st.frame.Update(func(n int) int { return n + 1 })
 		if st.playing.GetUntracked() {
+			st.frame.Update(func(n int) int { return n + 1 })
+			total := st.total.GetUntracked()
+			if total <= 0 {
+				total = fakeTotal
+			}
 			next := st.elapsed.GetUntracked() + 250*time.Millisecond
-			if next >= fakeTotal {
+			if next >= total {
 				next = 0
 			}
 			st.elapsed.Set(next)
@@ -244,26 +340,91 @@ func App(app *core.Scope, st *state) {
 	publishNowPlaying(app, st)
 }
 
-// setPlaying 切播放态并刷新系统播控。
-func setPlaying(app *core.Scope, st *state, on bool) {
-	st.playing.Set(on)
-	publishNowPlaying(app, st)
+// visibleFrame 取当前显示器可用区域；无显示信息时退回 1440×900 虚拟桌面。
+func visibleFrame(cx *core.Scope) core.Bounds {
+	vf := cx.Env().Display().VisibleFrame
+	if vf.Size.Width <= 0 || vf.Size.Height <= 0 {
+		return core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}}
+	}
+	return vf
 }
 
-// publishNowPlaying 发布假曲目元数据（R15 首日路径）。
+// setPlaying 切播放态并刷新系统播控。
+func setPlaying(st *state, on bool) {
+	st.playing.Set(on)
+	publishNowPlaying(st.scope, st)
+}
+
+// toggleLyric 显示/隐藏歌词秀副窗并同步标题栏按钮态。
+func toggleLyric(cx *core.Scope, st *state) {
+	open := !st.lyricOpen.GetUntracked()
+	st.lyricOpen.Set(open)
+	if st.lyric == nil {
+		return
+	}
+	if open {
+		st.lyric.Show()
+	} else {
+		st.lyric.Hide()
+	}
+}
+
+// showSettings 打开设置小窗并置前。
+func showSettings(st *state) {
+	if st.settings != nil {
+		st.settings.Show()
+		st.settings.Focus()
+	}
+}
+
+// applyTrack 把队列第 i 首（取模）写入当前曲目状态并重置进度。
+func applyTrack(st *state, i int) {
+	if len(queueTracks) == 0 {
+		return
+	}
+	i = ((i % len(queueTracks)) + len(queueTracks)) % len(queueTracks)
+	t := queueTracks[i]
+	st.title.Set(t.Title)
+	st.artist.Set(t.Artist)
+	st.album.Set(t.Album)
+	st.year.Set(t.Year)
+	st.total.Set(time.Duration(t.Dur) * time.Second)
+	st.elapsed.Set(0)
+	publishNowPlaying(st.scope, st)
+}
+
+// nextTrack / prevTrack 在假队列中切换上一首 / 下一首（静态骨架不重排列表）。
+func nextTrack(st *state) { applyTrack(st, currentTrackIndex(st)+1) }
+func prevTrack(st *state) { applyTrack(st, currentTrackIndex(st)-1) }
+
+func currentTrackIndex(st *state) int {
+	title := st.title.GetUntracked()
+	for i, t := range queueTracks {
+		if t.Title == title {
+			return i
+		}
+	}
+	return 0
+}
+
+// publishNowPlaying 发布当前假曲目元数据（R15 首日路径）。
 func publishNowPlaying(app *core.Scope, st *state) {
-	if !app.Env().CanShowNowPlaying() {
+	if app == nil || !app.Env().CanShowNowPlaying() {
 		return
 	}
 	rate := float32(0)
 	if st.playing.GetUntracked() {
 		rate = 1
 	}
+	total := st.total.GetUntracked()
+	if total <= 0 {
+		total = fakeTotal
+	}
 	app.SetNowPlaying(core.NowPlaying{
-		Title:    "首日验证样张",
-		Artist:   "SwallowMusic",
-		Album:    "骨架占位",
-		Duration: fakeTotal,
+		Title:    st.title.GetUntracked(),
+		Artist:   st.artist.GetUntracked(),
+		Album:    st.album.GetUntracked(),
+		Duration: total,
 		Position: st.elapsed.GetUntracked(),
 		Rate:     rate,
 		Commands: []core.MediaCommandKind{
@@ -367,10 +528,4 @@ func shortHome(p string) string {
 		}
 	}
 	return p
-}
-
-// barHeight 是第 i 根频谱占位条在节拍 f 下的高度（pt）。
-func barHeight(f, i int) core.Points {
-	v := 10 + 20*math.Abs(math.Sin(float64(f+i)*0.7)) + 8*math.Abs(math.Cos(float64(f*2+i)*1.3))
-	return core.Points(math.Round(v))
 }
