@@ -68,6 +68,11 @@ tmp/
 temp/
 *.tmp
 
+# Local-only files
 .work/
+.spike/
+.screenshots/
+.alma*
 /AGENTS.md
 /agent/
+/index.html
