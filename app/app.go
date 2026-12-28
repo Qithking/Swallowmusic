@@ -42,8 +42,8 @@ const (
 	lyricH  = 520
 	setW    = 560
 	setH    = 430
-	miniW   = 320
-	miniH   = 204
+	miniW   = 420
+	miniH   = 146
 
 	fakeTotal = 251 * time.Second // 初始曲目「夜航」时长 4:11
 )
@@ -743,4 +743,40 @@ func toggleMute(st *state) {
 		return
 	}
 	st.muted.Set(!st.muted.GetUntracked())
+}
+
+// showMainMenu 在 at 处弹出主菜单（19:45 原型：齿轮触发，并入原 btnMenuMain 职责）。
+// 能接的动作已接（歌词/设置/mini/清空）；视图切换、扫描、收起面板、睡眠定时随 4-B/4-C 落地。
+func showMainMenu(cx *core.Scope, st *state, at core.Point) {
+	lyricOpen := st.lyricOpen.GetUntracked()
+	empty := st.ps == nil || st.ps.Len() == 0
+	items := []core.MenuItem{
+		{Label: "切到音乐库", OnSelect: func() {}}, // 视图切换待 4-B
+		{Label: "歌词秀面板", Checkable: true, Checked: lyricOpen, OnSelect: func() { toggleLyric(cx, st) }},
+		{Label: "设置…", OnSelect: func() { showSettings(st) }},
+		{Separator: true},
+		{Label: "添加文件夹…", OnSelect: func() {}}, // 文件夹选择待 4-B
+		{Label: "重新扫描", OnSelect: func() {}},   // 扫描待 4-B
+		{Label: "睡眠定时", Items: []core.MenuItem{ // R20 待 4-C
+			{Label: "15 分钟"}, {Label: "30 分钟"}, {Label: "45 分钟"},
+			{Label: "60 分钟"}, {Label: "90 分钟"}, {Separator: true}, {Label: "关闭"},
+		}},
+		{Separator: true},
+		{Label: "收起列表面板（F2）", OnSelect: func() {}}, // 收起待 4-B
+		{Label: "打开 mini 面板", OnSelect: func() {
+			if st.mini != nil {
+				st.mini.Show()
+				st.mini.Focus()
+			}
+		}},
+		{Separator: true},
+		{Label: "清空队列", Disabled: empty, OnSelect: func() {
+			if st.ps != nil {
+				_ = st.ps.Clear()
+				st.syncFromPlayer()
+				publishNowPlaying(cx, st)
+			}
+		}},
+	}
+	cx.PopupMenu(items, at, nil)
 }

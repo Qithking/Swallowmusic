@@ -75,7 +75,7 @@ func statusHooks(st *state) core.Node {
 
 // titleBar 是 34px 自绘标题栏（整条可拖窗，钮区排除；应用名绝对居中叠在右侧钮之上，与原型一致）。
 func titleBar(cx *core.Scope, st *state) core.Node {
-	tbBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, active func() bool, onPress func()) core.Node {
+	tbBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, active func() bool, onPress func(core.PressEvent)) core.Node {
 		style := func() core.Style {
 			on := active != nil && active()
 			s := core.Style{
@@ -98,9 +98,9 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 		}
 		node := base.Button{
 			TestID: testID,
-			OnPress: func(core.PressEvent) {
+			OnPress: func(e core.PressEvent) {
 				if onPress != nil {
-					onPress()
+					onPress(e)
 				}
 			},
 			StyleFunc: style,
@@ -121,7 +121,7 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 	traffic := func(testID string, c uint32, onPress func()) core.Node {
 		return base.Button{
 			TestID: testID,
-			OnPress: func(core.PressEvent) {
+			OnPress: func(e core.PressEvent) {
 				if onPress != nil {
 					onPress()
 				}
@@ -154,19 +154,18 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 		}, colHairline()),
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Children: []core.Node{
-			tbBtn("btnSettings", lucide.Settings(), nil, nil, func() { showSettings(st) }),
-			core.Icon{TestID: "tbLogo", SVG: lucide.Disc(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
-			core.View{Style: core.Style{FlexGrow: 1}},
-			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
-			tbBtn("btnMenuMain", lucide.Menu(), nil, nil, nil),
-			tbBtn("btnPanelToggle", lucide.PanelBottomClose(), nil, nil, nil),
+			tbBtn("btnSettings", lucide.Settings(), nil, nil, func(e core.PressEvent) { showMainMenu(cx, st, e.PagePosition) }),
+			tbBtn("btnPanelToggle", lucide.PanelBottomClose(), nil, nil, func(core.PressEvent) {}),
 			tbBtn("btnLyricBar", nil, func() *core.SVG {
 				if st.lyricOpen.Get() {
 					return lucide.PanelRightClose()
 				}
 				return lucide.PanelRight()
-			}, st.lyricOpen.Get, func() { toggleLyric(cx, st) }),
-			tbBtn("btnDockNow", lucide.Magnet(), nil, nil, nil),
+			}, st.lyricOpen.Get, func(core.PressEvent) { toggleLyric(cx, st) }),
+			core.Icon{TestID: "tbLogo", SVG: lucide.Disc(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
+			tbBtn("btnDockNow", lucide.Magnet(), nil, nil, func(core.PressEvent) {}),
 			core.View{
 				TestID: "tbTraffic",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
@@ -176,7 +175,7 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 					traffic("tlZoom", cTrafficGreen, nil),
 				},
 			},
-			// 应用名：绝对居中、不接指针（在 420 宽下与 btnMenuMain 重叠，与 R02 截图一致）。
+			// 应用名：绝对居中、不接指针（btnMenuMain 已删，左侧为齿轮/向下/向左钮）。
 			core.View{
 				Style: core.Style{
 					Position:       core.Absolute,
@@ -459,7 +458,7 @@ func nowCtrl(st *state) core.Node {
 	circleBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, size core.Points, iconSize core.Points, bordered bool, onPress func()) core.Node {
 		return base.Button{
 			TestID: testID,
-			OnPress: func(core.PressEvent) {
+			OnPress: func(e core.PressEvent) {
 				if onPress != nil {
 					onPress()
 				}
@@ -933,7 +932,7 @@ func listTools(cx *core.Scope, st *state) core.Node {
 		return base.Button{
 			TestID:   TestIDOr(testID),
 			Disabled: func() bool { return disabled },
-			OnPress: func(core.PressEvent) {
+			OnPress: func(e core.PressEvent) {
 				if onPress != nil {
 					onPress()
 				}
@@ -968,14 +967,15 @@ func listTools(cx *core.Scope, st *state) core.Node {
 		OnPress: func(core.PressEvent) { toggleLyric(cx, st) },
 		StyleFunc: func() core.Style {
 			s := core.Style{
-				Height: core.Pt(26), FlexShrink: core.NoShrink,
-				Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 999,
-				Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
-				Hover: &core.Style{Background: core.RGB(cSurface2)},
+				Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 7,
+				Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus()},
 			}
 			if st.lyricOpen.Get() {
 				s.Background = colAccentSoft()
-				s.Hover = &core.Style{Background: colAccentSoft()}
+				s.BorderColor = colFocus()
+				s.Hover = &core.Style{Background: colAccentSoft(), BorderColor: colFocus()}
 			}
 			return s
 		},
@@ -989,22 +989,6 @@ func listTools(cx *core.Scope, st *state) core.Node {
 					}
 					return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
 				},
-			},
-			core.Text{
-				ContentFunc: func() string {
-					if st.lyricOpen.Get() {
-						return "隐藏歌词"
-					}
-					return "歌词秀"
-				},
-				StyleFunc: func() core.Style {
-					c := colText3()
-					if st.lyricOpen.Get() {
-						c = core.RGB(cAccentHi)
-					}
-					return core.Style{FontSize: 11, Color: c}
-				},
-				MaxLines: 1,
 			},
 		},
 	}
