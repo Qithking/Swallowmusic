@@ -76,7 +76,7 @@ await T('歌词=独立副面板：#lyricCol 在 #win 之外、位于主窗右侧
   return (c.left >= w.right - 1 && Math.abs(c.height - w.height) <= 2 && c.width >= 200) || 'col=' + JSON.stringify([Math.round(c.left), Math.round(c.width), Math.round(c.height)]) + ' winRight=' + Math.round(w.right);
 }));
 await T('设置为独立小窗（非内嵌视图）', () => ev(() => { const w = document.getElementById('settingsWin'); return !document.getElementById('win').contains(w) && w.hidden === true; }));
-await T('输出徽标行（bit-perfect/Gapless/设备名）', () => ev(() => { const t = document.getElementById('chipRow').textContent; return (/直通|重采样/.test(t) && t.includes('Gapless') && t.includes('DAC')) || 'chips: ' + t; }));
+await T('输出状态（音量行右端：设备常驻，异常态才追加）', () => ev(() => { const t = document.getElementById('chipRow').textContent; return (/DAC|系统默认|显示器/.test(t) && !/直通|Gapless|帧/.test(t)) || 'chips: ' + t; }));
 await T('曲目行=双行（标题+艺术家·专辑）+格式+时长；当前行高亮存在', () => ev(() => {
   const r = document.querySelector('#listBody .row.current');
   return !!(r && r.querySelector('.nm b') && r.querySelector('.nm span') && r.querySelector('.fm') && r.querySelector('.dur'));

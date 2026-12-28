@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SwallowMusic 原型 v5 · AIMP 布局 · 现代样式</title>
 <!-- 纯静态原型：无运行时 CDN 依赖（离线 file:// 可开）。图标为内联 SVG path（js/icons.js，Lucide 风格）。
-     布局骨架 = AIMP 经典布局（用户 2026-12-27 19:44:02「以 AIMP 的布局为准，样式要求现代」）：
-       正在播放面板（状态行 → 播控钮列|封面|频谱 → VOLUME → 进度）
+     布局骨架 = AIMP 经典布局（用户 2026-12-27 19:44:02「以 AIMP 的布局为准，样式要求现代」
+       ＋ 2026-12-28「主界面太乱，播放面板要求简洁大方」rev.6 降噪）：
+       正在播放面板（状态行＝曲名＋元数据|数字时钟 → 播控钮列|封面|频谱 → 进度 → 音量＋输出状态）
        ＋ MENU│PLAYLIST│CLOSE 分隔条
        ＋ 播放列表面板（tab 行 → 汇总 → 列头 → 双行条目 → 底部工具条含快速搜索）
        ＋ 右侧独立歌词秀面板 ＋ 设置独立小窗 ＋ mini 面板三端形态。
-     样式 = 现代扁平（tokens-v4.css 令牌，无拟物金属皮肤）。 -->
+     样式 = 现代扁平（tokens-v4.css 令牌，无拟物金属皮肤；控件语言统一为「无边框幽灵态 → hover 底色 → 选中 accent」）。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2315181F'/%3E%3Cpath d='M4 14c3-7 5 5 8-2 2-5 4 4 8-1' stroke='%232F9E8F' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/tokens-v4.css">
 <link rel="stylesheet" href="css/app-v4.css">
@@ -21,7 +22,7 @@
 <header class="console" id="console">
   <div>
     <div class="c-title">SwallowMusic · 第三步原型（v4 高保真可交互）</div>
-    <div class="c-sub">布局＝AIMP 经典三段（正在播放面板：状态行/钮列｜封面｜频谱/VOLUME/进度 ＋ MENU│PLAYLIST│CLOSE 分隔条 ＋ 列表面板：tab/汇总/列头/双行条目/底部工具条）｜样式＝现代扁平令牌｜逻辑资产＝rev.1 迁移（四模式/取色 MMCQ/歌词跟随/拖入/快捷键/R17–R20 演示）｜动画＝频谱 30fps · LED 点阵 · 封面淡入 420ms · marquee ｜ 需求依据 05 R01–R20 ＋ 03 表二 5（17:47 确认）</div>
+    <div class="c-sub">布局＝AIMP 经典三段 rev.6 降噪（正在播放面板：曲名＋元数据｜数字时钟 → 钮列｜封面｜频谱 → 进度 → 音量＋输出状态 ＋ MENU│PLAYLIST│CLOSE 分隔条 ＋ 列表面板：tab/汇总/列头/双行条目/底部工具条）｜样式＝现代扁平令牌、单一控件语言（幽灵态→hover 底色→选中 accent）｜逻辑资产＝rev.1 迁移（四模式/取色 MMCQ/歌词跟随/拖入/快捷键/R17–R20 演示）｜动画＝频谱 30fps · LED 点阵 · 封面淡入 420ms · marquee ｜ 需求依据 05 R01–R20 ＋ 03 表二 5（17:47 确认）</div>
   </div>
   <div class="c-sep"></div>
   <div class="seg" id="segOs" role="group" aria-label="平台外壳">
@@ -97,22 +98,19 @@
       </div>
     </header>
 
-    <!-- ==================== 上：正在播放面板（AIMP 布局：状态行 → 钮列|封面|频谱 → VOLUME → 进度） ==================== -->
+    <!-- ==================== 上：正在播放面板（AIMP 布局：状态行 → 钮列|封面|频谱 → 进度 → 音量+输出状态） ==================== -->
     <section class="panel panel-now" id="panelNow" aria-label="正在播放">
 
-      <!-- ① 状态行：左＝码率/体积小屏 · 中＝曲名跑马灯+艺术家+格式徽标 · 右＝数字时钟 -->
+      <!-- ① 状态行：仅两件事 —— 曲名跑马灯（+元数据纯文本） · 数字时钟 -->
       <div class="now-strip">
-        <div class="readout" id="readoutBox" title="实时码率 / 文件体积（R08 ①：格式与码率随曲目变化）">
-          <span class="ro-main"><b class="mono" id="roBitrate">—</b><i>kbps</i></span>
-          <span class="ro-sub mono" id="roSize">— MB</span>
-        </div>
         <div class="strip-mid">
           <div class="mq" id="mqBox" data-scrollable="false"><span class="mq-txt" id="mqText">未在播放</span></div>
           <div class="now-line">
             <div class="now-sub" id="nowSub">—</div>
-            <div class="now-meta">
-              <span class="badge badge-fmt" id="fmtBadge">—</span>
-              <span class="badge badge-hires" id="rateBadge">—</span>
+            <div class="now-meta" id="nowMeta" hidden>
+              <span id="fmtBadge">—</span>
+              <span id="rateBadge">—</span>
+              <span class="mono" id="roSize">—</span>
             </div>
           </div>
         </div>
@@ -123,15 +121,15 @@
         </div>
       </div>
 
-      <!-- ② 主视觉行：左＝播控钮列 · 中＝封面（取色来源） · 右＝频谱 -->
+      <!-- ② 主视觉行：播控钮列（6 钮统一尺寸，仅播放键实心） · 封面 · 频谱 -->
       <div class="now-stage">
         <div class="ctrl-rail">
-          <button type="button" class="cbtn sm mode" id="btnMode" title="播放模式（顺序→列表循环→单曲循环→随机）"></button>
-          <button type="button" class="cbtn sm" id="btnShuffle" title="随机播放（SH）"></button>
-          <button type="button" class="cbtn sm" id="btnStop" title="停止"></button>
-          <button type="button" class="cbtn sm" id="btnPrev" title="上一曲（Alt+←）"></button>
+          <button type="button" class="cbtn utl" id="btnMode" title="播放模式（顺序→列表循环→单曲循环→随机）"></button>
+          <button type="button" class="cbtn utl" id="btnShuffle" title="随机播放（SH）"></button>
+          <button type="button" class="cbtn utl" id="btnStop" title="停止"></button>
+          <button type="button" class="cbtn nav" id="btnPrev" title="上一曲（Alt+←）"></button>
           <button type="button" class="cbtn main" id="btnPlay" data-state="paused" title="播放 / 暂停（空格）"></button>
-          <button type="button" class="cbtn sm" id="btnNext" title="下一曲（Alt+→）"></button>
+          <button type="button" class="cbtn nav" id="btnNext" title="下一曲（Alt+→）"></button>
         </div>
         <div class="cover" id="coverBox">
           <img id="coverImg" alt="" draggable="false">
@@ -139,23 +137,10 @@
         </div>
         <div class="spec-box" id="specBox" title="频谱（真实音频数据驱动）：播放时驱动，暂停冻结（F1 切 开/仅播放/关）">
           <canvas id="specMain"></canvas>
-          <span class="spec-tag" id="specTag">SPECTRUM · 30fps</span>
         </div>
       </div>
 
-      <!-- ③ 音量行（AIMP：图标 + VOLUME 标签 + 滑轨 + 百分比） -->
-      <div class="vol-row">
-        <button type="button" class="icon-btn sm" id="btnVolIcon" title="静音 / 恢复（M）"></button>
-        <span class="vol-label">VOLUME</span>
-        <div class="track vol" id="volBar" role="slider" tabindex="0" aria-label="音量"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
-          <span class="tk-fill" id="volFill"></span>
-          <span class="tk-knob" id="volKnob"></span>
-        </div>
-        <span class="mono vol-num" id="volNum">62%</span>
-      </div>
-
-      <!-- ④ 进度行（R03 ③：可点击与拖动定位） -->
+      <!-- ③ 进度（主交互，AIMP 位于音量之上） -->
       <div class="progress">
         <div class="track prog" id="progress" role="slider" tabindex="0" aria-label="播放进度"
              aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -166,8 +151,17 @@
         <div class="times"><span class="mono" id="timeNow">0:00</span><span class="mono" id="timeTotal">0:00</span></div>
       </div>
 
-      <!-- 输出状态徽标行（R06/R07 演示态） -->
-      <div class="chips" id="chipRow"></div>
+      <!-- ④ 音量行 + 输出状态（右端纯文本，仅设备常驻，异常态才着色） -->
+      <div class="vol-row">
+        <button type="button" class="icon-btn sm" id="btnVolIcon" title="静音 / 恢复（M）"></button>
+        <div class="track vol" id="volBar" role="slider" tabindex="0" aria-label="音量"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+          <span class="tk-fill" id="volFill"></span>
+          <span class="tk-knob" id="volKnob"></span>
+        </div>
+        <span class="mono vol-num" id="volNum">62%</span>
+        <div class="chips" id="chipRow"></div>
+      </div>
     </section>
 
     <!-- ==================== 中：面板分隔条（AIMP：MENU ｜ PLAYLIST ｜ CLOSE） ==================== -->
@@ -190,14 +184,12 @@
         <button type="button" class="tab-pill" id="btnLyricPanel" title="歌词秀面板（L）"></button>
       </div>
 
-      <!-- 汇总行（AIMP：总时长 · 曲目数 · 总大小） -->
+      <!-- 汇总行（AIMP：曲目数 · 总时长 · 总大小；不再重复 tab/队列计数） -->
       <div class="sum-row">
         <span class="sum" id="lmSum">0 首 · 0:00</span>
         <span class="sum dot">·</span>
         <span class="sum" id="lmSize">0 MB</span>
         <span class="sum-scan" id="lmScan" hidden></span>
-        <span class="sum-spacer"></span>
-        <span class="sum-view" id="tabDeco"></span>
       </div>
 
       <!-- 列表头（点击排序，R01 ②） -->

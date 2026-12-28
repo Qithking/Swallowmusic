@@ -67,3 +67,5 @@ target/
 tmp/
 temp/
 *.tmp
+
+.work/

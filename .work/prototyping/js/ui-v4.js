@@ -106,7 +106,7 @@
     U.renderChips();
   };
 
-  /* AIMP 状态行：主显「艺术家 - 标题」跑马灯 · 副显专辑/文件 · 左侧码率小屏 · 右侧数字时钟 */
+  /* AIMP 状态行：主显「艺术家 - 标题」跑马灯 · 副显专辑(年份) · 同行尾格式/采样/体积纯文本 · 右侧数字时钟 */
   U.renderStatus = function () {
     const s = store.get();
     const t = SW.player.current();
@@ -115,23 +115,17 @@
       : (s.queue.length ? '队列 ' + s.queue.length + ' 首 · 未播放' : '未在播放');
     SW.marquee.set(label);
     $('nowSub').innerHTML = t
-      ? esc(t.album || '未分类') + (t.year ? ' (' + t.year + ')' : '') + ' · ' + esc(t.file)
+      ? esc(t.album || '未分类') + (t.year ? ' (' + t.year + ')' : '')
       : '—';
-    /* 码率 / 体积小屏（AIMP 左上「11 kbps, 4.38 MB」位） */
-    $('roBitrate').textContent = t ? String(t.kbps || 0) : '—';
-    $('roSize').textContent = t ? (Number(t.size || 0).toFixed(2) + ' MB') : '— MB';
-    $('readoutBox').title = t
-      ? '码率 ' + t.kbps + ' kbps · 体积 ' + t.size + ' MB · 格式 ' + t.fmt + '（R08 ①）'
-      : '无播放曲目';
-    const fmt = $('fmtBadge');
-    fmt.textContent = t ? t.fmt : '—';
-    fmt.className = 'badge badge-fmt' + (isLossless(t) ? ' b-loss' : '');
-    fmt.title = t ? '格式：' + t.fmt + ' · ' + t.kbps + ' kbps · ' + t.size.toFixed(2) + ' MB' : '无播放曲目';
-    const rate = $('rateBadge');
-    rate.innerHTML = t
-      ? (t.bits >= 24 || t.sr >= 96000 ? '<span class="hdr-ico"></span>' : '') + esc(SW.rateLabel(t))
-      : '—';
-    rate.title = t ? '采样率 / 位深（R06 ①）' : '';
+    const meta = $('nowMeta');
+    meta.hidden = !t;
+    if (!t) return;
+    /* 元数据合并为一条纯文本（rev.6：取消码率小屏与带框徽标，R08 ① / R06 ①） */
+    $('fmtBadge').textContent = t.fmt;
+    $('fmtBadge').className = 'm-fmt' + (isLossless(t) ? ' hi' : '');
+    $('rateBadge').textContent = khz(t.sr) + 'k/' + t.bits;
+    $('roSize').textContent = Number(t.size || 0).toFixed(2) + ' MB';
+    meta.title = '格式 ' + t.fmt + ' · ' + t.kbps + ' kbps · ' + SW.rateLabel(t) + ' · ' + t.size.toFixed(2) + ' MB（R08 ① / R06 ①）';
   };
 
   /* 封面（取色来源；切换淡入 420ms） */
@@ -175,9 +169,9 @@
     $('btnPrev').innerHTML = SW.icon('skip-back', { size: 14 });
     $('btnNext').innerHTML = SW.icon('skip-forward', { size: 14 });
     $('btnStop').innerHTML = SW.icon('stop', { size: 11, fill: true });
-    $('btnMenuMain').innerHTML = SW.icon('menu', { size: 12 }) + '菜单';
+    $('btnMenuMain').textContent = '菜单';
     const open = s.ui.panelOpen !== false;
-    $('btnPanelClose').innerHTML = SW.icon(open ? 'chevron-down' : 'chevron-up', { size: 12 }) + (open ? '收起' : '展开');
+    $('btnPanelClose').textContent = open ? '收起' : '展开';
     $('btnPanelClose').title = open ? '收起列表面板（AIMP CLOSE）' : '展开列表面板（AIMP CLOSE）';
     $('btnPanelClose').classList.toggle('on', !open);
     $('quickIcon').innerHTML = SW.icon('search', { size: 13 });
@@ -196,8 +190,8 @@
     $('btnTbUp').disabled = !queue || noSel;
     $('btnTbDown').disabled = !queue || noSel;
     /* tab 行（Default＝当前队列 / 音乐库） */
-    $('tabQueue').innerHTML = SW.icon('list-music', { size: 12 }) + 'Default';
-    $('tabLibrary').innerHTML = SW.icon('folder', { size: 12 }) + '音乐库';
+    $('tabQueue').textContent = 'Default';
+    $('tabLibrary').textContent = '音乐库';
     $('tabQueue').classList.toggle('on', queue);
     $('tabLibrary').classList.toggle('on', !queue);
     $('tabQueue').setAttribute('aria-selected', String(queue));
@@ -315,7 +309,7 @@
     setTimeout(() => el.classList.remove('flash'), 200);   /* 松手 ≤200ms 完成 seek（R03 ②） */
   };
 
-  /* 输出状态徽标行（R06 ① / R07 / R20 演示态） */
+  /* 输出状态（音量行右端）：设备常驻，其余仅非默认态才提示（rev.6 降噪） */
   U.renderChips = function () { U.renderAudioStatus(); };
   U.renderAudioStatus = function () {
     const s = store.get();
@@ -325,14 +319,14 @@
     const outSr = t ? (resampled ? Math.min(t.sr, dev.maxSr) : t.sr) : dev.maxSr;
     const outBits = t ? (resampled ? Math.min(t.bits, dev.maxBits) : t.bits) : dev.maxBits;
     const chips = [];
-    chips.push('<span class="chip ' + (resampled ? 'warn' : 'ok') + '">' +
-      SW.icon(resampled ? 'alert' : 'shield-check', { size: 10 }) +
-      (resampled ? '重采样 ' + khz(outSr) + 'k/' + outBits : 'bit-perfect 直通') + '</span>');
-    chips.push('<span class="chip' + (s.settings.gapless ? ' ok' : '') + '">' + SW.icon(s.settings.gapless ? 'zap' : 'clock', { size: 10 }) + (s.settings.gapless ? 'Gapless' : '普通衔接') + '</span>');
-    chips.push('<span class="chip">' + SW.icon(dev.exclusive ? 'speaker' : 'monitor', { size: 10 }) + esc(dev.name.split('（')[0]) + '</span>');
-    chips.push('<span class="chip">' + SW.icon('gauge', { size: 10 }) + s.settings.buffer + ' 帧</span>');
-    if (s.settings.sleepMin && SW.sleep.remaining() > 0) chips.push('<span class="chip warn">' + SW.icon('timer', { size: 10 }) + '定时 ' + SW.sleep.remainText() + '</span>');
-    if (gaplessFlashNow()) chips.push('<span class="chip gap">' + SW.icon('corner-down-left', { size: 10 }) + '无缝接续</span>');
+    /* 设备名取「·」后段（型号）并允许省略号截断，避免挤压音量滑轨 */
+    const dn = dev.name.split('（')[0].split('·').pop().trim();
+    chips.push('<span class="chip">' + SW.icon(dev.exclusive ? 'speaker' : 'monitor', { size: 11 }) +
+      '<i class="ct">' + esc(dn) + '</i></span>');
+    if (resampled) chips.push('<span class="chip warn">' + SW.icon('alert', { size: 11 }) +
+      '<i class="ct">重采样 ' + khz(outSr) + 'k/' + outBits + '</i></span>');
+    if (s.settings.sleepMin && SW.sleep.remaining() > 0) chips.push('<span class="chip warn">' + SW.icon('timer', { size: 11 }) + '<i class="ct">定时 ' + SW.sleep.remainText() + '</i></span>');
+    if (gaplessFlashNow()) chips.push('<span class="chip gap">' + SW.icon('corner-down-left', { size: 11 }) + '<i class="ct">无缝接续</i></span>');
     $('chipRow').innerHTML = chips.join('');
   };
   U.markGapless = function () {
@@ -359,8 +353,7 @@
   U.renderToolbar = function () {
     const s = store.get();
     const lt = $('listTitle');
-    if (lt) lt.innerHTML = SW.icon(s.ui.libView === 'queue' ? 'list-music' : 'folder', { size: 13 }) +
-      (s.ui.libView === 'queue' ? '播放列表' : '音乐库');
+    if (lt) lt.textContent = s.ui.libView === 'queue' ? '播放列表' : '音乐库';
     const lp = $('btnLyricPanel');
     if (lp) {
       const open = s.ui.lyricOpen !== false;
@@ -380,9 +373,6 @@
     if (lc) lc.innerHTML = SW.icon('x', { size: 13 });
     const lg = $('lqLogo');
     if (lg) lg.innerHTML = SW.icon('align-left', { size: 12 });
-    const t = SW.player.current();
-    $('tabDeco').textContent = '队列 ' + s.queue.length + ' · 库 ' + SW.LIB.filter((x) => !x.hidden).length +
-      (t ? ' · ' + (t.album || '未分类') : '');
   };
 
   function rowsOf() {
