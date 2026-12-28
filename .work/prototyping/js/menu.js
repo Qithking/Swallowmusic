@@ -65,7 +65,10 @@
     });
     const hr = host.getBoundingClientRect(), wr = root.getBoundingClientRect();
     const br = btn.getBoundingClientRect();
-    el.style.left = (hr.left - wr.left + hr.width + 6) + 'px';
+    let left = hr.left - wr.left + hr.width + 6;
+    const w = el.offsetWidth;
+    if (left + w > wr.width) left = Math.max(0, hr.left - wr.left - w - 6);   /* 托盘菜单靠右时子菜单改向左展开，避免出界 */
+    el.style.left = left + 'px';
     el.style.top = (br.top - wr.top - 6) + 'px';
     subEl = el;
   }
@@ -139,7 +142,6 @@
       label: m + ' 分钟', checked: s.settings.sleepMin === m, run: () => SW.sleep.set(m)
     }));
     list.push({ sep: true });
-    list.push({ label: '自定义…', icon: 'timer', run: () => SW.sleep.custom() });
     list.push({ label: '到点：暂停', checked: s.settings.sleepAction === 'pause', run: () => SW.sleep.setAction('pause') });
     list.push({ label: '到点：退出', checked: s.settings.sleepAction === 'quit', run: () => SW.sleep.setAction('quit') });
     return list;

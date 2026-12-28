@@ -2,11 +2,115 @@
   "boards": [
     {
       "archiveDone": true,
-      "cards": [],
+      "cards": [
+        {
+          "body": "系统设计文档已产出 .work/requirement/08-系统设计.md（SQLite 数据模型/模块/接口）。状态：等用户确认，确认前不得编码。",
+          "column": "done",
+          "createdAt": "2026-12-28T07:02:25.184Z",
+          "finishedAt": "2026-12-28T07:06:36.989Z",
+          "id": "c_0i4hzs",
+          "order": 3,
+          "title": "P3-1 提交并确认《08-系统设计》（确认点⑧）",
+          "updatedAt": "2026-12-28T07:06:36.989Z"
+        },
+        {
+          "body": "阻塞：等用户答复。C3 默认窗体420×660、C4 底部工具条按钮集、03表二 #6 mini 320×204、#7 Linux无托盘兜底、#8 睡眠定时置灰范围、#9 自定义分钟输入形态。明细表已于14:35提交。",
+          "column": "done",
+          "createdAt": "2026-12-28T07:02:24.724Z",
+          "finishedAt": "2026-12-28T07:03:41.954Z",
+          "id": "c_2ivyhs",
+          "order": 0,
+          "title": "P2-1 编号3逐项确认（C3/C4/表二#6-#9）",
+          "updatedAt": "2026-12-28T07:03:41.954Z"
+        },
+        {
+          "body": "依赖 P3-1、P3-2。范围外问题走确认点⑨。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:03:42.886Z",
+          "id": "c_5jfva4",
+          "order": 4,
+          "title": "P3-4 按系统设计与优先级实现 R01–R20，逐条对照需求与定稿截图自查",
+          "updatedAt": "2026-12-28T07:03:42.886Z"
+        },
+        {
+          "body": "第四步。内存≤150MB、启动≤3s、频谱CPU门禁实测；Windows/macOS/Linux 三端。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:02:25.643Z",
+          "id": "c_7amwkr",
+          "order": 2,
+          "title": "P4-1 三端功能/性能验收",
+          "updatedAt": "2026-12-28T07:02:25.643Z"
+        },
+        {
+          "body": "第三步闭环后触发（通用规则§13）。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:03:43.192Z",
+          "id": "c_9rqhge",
+          "order": 6,
+          "title": "P4-0 第四步阶段计划产出并确认",
+          "updatedAt": "2026-12-28T07:03:43.192Z"
+        },
+        {
+          "body": "第四步。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:02:25.797Z",
+          "id": "c_cjh4ol",
+          "order": 3,
+          "title": "P4-2 缺陷回归与交付文档",
+          "updatedAt": "2026-12-28T07:02:25.797Z"
+        },
+        {
+          "body": "依赖：编号3答复（P2-1）。用户明确要求截图放在原型确认之后。",
+          "column": "done",
+          "createdAt": "2026-12-28T07:02:24.878Z",
+          "finishedAt": "2026-12-28T07:03:42.110Z",
+          "id": "c_g9ac7a",
+          "order": 1,
+          "title": "P2-6 定稿后一次性截图归档 archive/ + wireframe-v4.html 处置",
+          "updatedAt": "2026-12-28T07:03:42.110Z"
+        },
+        {
+          "body": "依赖 P3-1。R14 及各实体读写。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:02:25.489Z",
+          "id": "c_i6xgvp",
+          "order": 1,
+          "title": "P3-3 数据层实现（SQLite 打开/迁移/损坏重建/实体读写）",
+          "updatedAt": "2026-12-28T07:03:42.731Z"
+        },
+        {
+          "body": "依赖：编号3答复。布局基线变更、播放面板降噪、区域模型/磁吸、频谱可读性修复等以单独章节追加到《需求说明书》《需求开发说明书》，不改已确认正文。",
+          "column": "done",
+          "createdAt": "2026-12-28T07:02:25.030Z",
+          "finishedAt": "2026-12-28T07:03:42.265Z",
+          "id": "c_pjtv8g",
+          "order": 2,
+          "title": "需求说明书同步补充章节（rev.5-6.5 变更追加）",
+          "updatedAt": "2026-12-28T07:03:42.265Z"
+        },
+        {
+          "body": "第三步收尾，确认后进入第四步。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:03:43.038Z",
+          "id": "c_slcq8r",
+          "order": 5,
+          "title": "P3-5 开发完成报告（实现清单/自检/构建运行/遗留）→ 确认点⑩",
+          "updatedAt": "2026-12-28T07:03:43.038Z"
+        },
+        {
+          "body": "依赖 P3-1。Go module、NSGo 目录、构建脚本；首日验证：工程/拖入/托盘 mini 面板/RSS/媒体键（06 第六节）。",
+          "column": "todo",
+          "createdAt": "2026-12-28T07:02:25.336Z",
+          "id": "c_t2wyod",
+          "order": 0,
+          "title": "P3-2 NSGo 工程基础结构 + 首日能力验证 V1–V5",
+          "updatedAt": "2026-12-28T07:09:21.592Z"
+        }
+      ],
       "createdAt": "2026-12-27T02:48:58.333Z",
       "id": "b_tu2kie",
       "name": "0.1",
-      "updatedAt": "2026-12-27T02:49:51.399Z"
+      "updatedAt": "2026-12-28T07:01:36.936Z"
     }
   ],
   "version": 1

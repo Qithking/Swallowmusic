@@ -714,16 +714,16 @@ await T('R20 睡眠到点：设定 → 触发暂停 + 清定时器', async () =>
   const st = await ev(() => [SW.store.get().play.playing, SW.store.get().settings.sleepMin, [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('定时结束'))]);
   return (st[0] === false && st[1] === 0 && st[2]) || JSON.stringify(st);
 });
-await T('R20 自定义分钟输入行（03 表二 #9）', async () => {
+await T('R20 睡眠定时仅预设档位：设置无自定义分钟行、托盘子菜单无自定义项', async () => {
   await ev(() => SW.ui.openSettings('playback')); await wait(400);
   const st = await ev(() => {
-    const el = document.getElementById('sleepCustom');
-    el.value = '45';
-    document.querySelector('[data-act="sleep-custom"]').click();
-    return [!!el, el.min, el.max, el.step, SW.store.get().settings.sleepMin];
+    const pb = document.querySelector('#setBody .set-group[data-g="playback"]');
+    const inSet = !document.getElementById('sleepCustom') && !document.querySelector('[data-act="sleep-custom"]') && !!pb && !pb.textContent.includes('自定义');
+    const items = SW.menu.sleepItems().map((x) => x.label || '');
+    return [inSet, items.some((l) => l.includes('自定义')), typeof SW.sleep.custom, items.join('|')];
   });
-  await ev(() => { SW.sleep.set(0); }); await page.click('#btnSetClose'); await wait(250);
-  return (st[1] === '15' && st[2] === '600' && st[3] === '5' && st[4] === 45) || JSON.stringify(st);
+  await page.click('#btnSetClose'); await wait(250);
+  return (st[0] && st[1] === false && st[2] === 'undefined') || JSON.stringify(st);
 });
 await T('R07 设备拔出：切回系统默认 + 原进度续播提示', async () => {
   await ev(() => { SW.store.set({ settings: { device: 'dac' } }); SW.player.playTrack('t01', { pos: 60, playing: true }); }); await wait(300);

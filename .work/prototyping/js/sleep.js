@@ -22,12 +22,6 @@
     SW.toast('到点动作已设为「' + (a === 'quit' ? '退出' : '暂停') + '」', 'info');
     SW.ui.renderSettings();
   };
-  S.custom = function () {
-    const v = window.prompt('自定义分钟数（1–600）', '20');
-    const n = parseInt(v, 10);
-    if (!n || n < 1 || n > 600) { SW.toast('请输入 1–600 的分钟数', 'warn'); return; }
-    S.set(n);
-  };
   S.start = function () {
     clearInterval(tickId);
     tickId = setInterval(() => {

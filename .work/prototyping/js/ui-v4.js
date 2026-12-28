@@ -951,9 +951,6 @@
           (st.sleepMin && SW.sleep.remaining() > 0
             ? '<span class="badge b-warn">' + SW.icon('timer', { size: 10 }) + '剩 ' + SW.sleep.remainText() + '</span>'
             : sel('sleepMin', [[0, '关']].concat(SW.SLEEP_MIN.map((m) => [m, m + ' 分钟'])), st.sleepMin))) +
-        row('自定义分钟', '应用内数字输入（15–600，步进 5）（R20 · 03 表二 #9）',
-          '<input type="number" class="numinput" min="15" max="600" step="5" id="sleepCustom" value="' + (st.sleepMin || 30) + '" aria-label="自定义分钟">' +
-          '<button type="button" class="sbtn" data-act="sleep-custom">启用</button>') +
         row('到点动作', null, microSeg('sleepAction', [['pause', '暂停'], ['quit', '退出']], st.sleepAction)) +
         row('Linux 托盘退化', 'StatusNotifier 不可用 → 主窗顶 56px mini 条（03 表二 #7）', sw('linuxStatusNotifier', st.linuxStatusNotifier));
     }
@@ -1064,12 +1061,7 @@
           SW.toast('已添加文件夹（模拟）：' + SW.MUSIC_FOLDER, 'info');
         } else if (a === 'rescan') SW.library.startScan();
         else if (a === 'hk-reset') { SW.keys.resetAll(); markDirty(); }
-        else if (a === 'sleep-custom') {
-          const el = $('sleepCustom');
-          const n = parseInt(el && el.value, 10);
-          if (!n || n < 15 || n > 600) { SW.toast('请输入 15–600 的分钟数（步进 5）', 'warn'); return; }
-          SW.sleep.set(n);
-        } else if (a === 'reset-settings') {
+        else if (a === 'reset-settings') {
           if (!await SW.confirm({ title: '重置全部设置？', body: '主题、音频、播放、快捷键恢复默认值（R13 ③）。', ok: '重置', danger: true })) return;
           store.resetSettings(); SW.system.applyTheme(); syncConsoleTheme(); U.renderAll(); U.renderSettings(); SW.toast('已重置全部设置', 'info');
         } else if (a === 'rebuild-db') {

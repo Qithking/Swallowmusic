@@ -217,7 +217,6 @@
       if (!await SW.confirm({ title: '重置全部设置？', body: '主题、音频、播放、快捷键恢复默认值（R13 ③）。', ok: '重置', danger: true })) return;
       store.resetSettings(); SW.system.applyTheme(); syncConsoleTheme(); SW.ui.renderAll(); SW.ui.openSettings(store.get().ui.setGroup); SW.toast('已重置全部设置', 'info');
     });
-    on('setBody', 'keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'sleepCustom') document.querySelector('[data-act="sleep-custom"]').click(); });
 
     /* ---------- 系统级：菜单栏 / 托盘 ---------- */
     $('sysbar').addEventListener('click', (e) => {
@@ -271,7 +270,8 @@
     on('btnPanelDemo', 'click', () => SW.ui.togglePanel());
     on('btnLyricToggle', 'click', () => SW.ui.toggleLyricPanel());
     on('btnMini', 'click', () => { store.get().ui.miniOpen ? SW.system.closeMini() : SW.system.openMini(); });
-    on('btnTrayMenu', 'click', () => {
+    on('btnTrayMenu', 'click', (e) => {
+      e.stopPropagation();
       const os = store.get().ui.os;
       const a = os === 'windows' ? $('btnTrayLeft') : SW.system.menuBarEl();
       SW.menu.tray(a, { align: os === 'windows' ? 'above-right' : 'below-right' });

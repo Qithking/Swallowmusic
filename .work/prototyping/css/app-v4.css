@@ -642,10 +642,6 @@ svg { display: block; flex: none; }
 .mini-seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-card); background: var(--surface); border: 1px solid var(--border); }
 .mini-seg button { padding: 2px 8px; border-radius: 5px; font-size: var(--fs-micro); color: var(--text-3); white-space: nowrap; }
 .mini-seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: var(--fw-semibold); }
-.numinput {
-  width: 62px; height: 26px; border-radius: var(--r-card); border: 1px solid var(--border);
-  background: var(--surface); padding: 0 7px; font-size: var(--fs-aux); font-family: var(--font-num);
-}
 .later { font-size: var(--fs-micro); color: var(--text-3); }
 
 .folder-list { display: flex; flex-direction: column; gap: 5px; margin: 2px 0 8px; }
