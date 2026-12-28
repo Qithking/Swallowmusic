@@ -24,13 +24,20 @@
     $('tbActions').style.display = s.ui.os === 'macos' ? 'none' : 'flex';
     SW.led.setMode(s.settings.ledMode || 'elapsed');
 
-    /* ---------- 面板 / 歌词秀显隐（03 表二 #5：歌词＝独立副面板，非 tab） ---------- */
+    /* ---------- 区域显隐（列表 F2 / 歌词 L）＋ tab（我的收藏 | 音乐库 | 播放队列，草稿 #10） ---------- */
     function U() { return SW.ui; }
     on('btnLyricPanel', 'click', () => SW.ui.toggleLyricPanel());
     on('btnLyricBar', 'click', (e) => { e.stopPropagation(); SW.ui.toggleLyricPanel(); });
     on('btnLyricClose', 'click', () => SW.ui.toggleLyricPanel(false));
+    on('tabFav', 'click', () => SW.ui.setLibView('fav'));
     on('tabQueue', 'click', () => SW.ui.setLibView('queue'));
     on('tabLibrary', 'click', () => SW.ui.setLibView('library'));
+    /* 心形收藏钮（草稿右上，演示数据 03 表二 #11） */
+    on('btnFav', 'click', () => {
+      const t = SW.player.current();
+      if (!t) { SW.toast('未在播放：先选一首再收藏', 'warn'); return; }
+      SW.ui.toggleFav(t.id);
+    });
     on('btnTbAdd', 'click', () => SW.ui.tbAdd());
     on('btnTbRemove', 'click', () => SW.ui.tbRemove());
     on('btnTbUp', 'click', () => SW.ui.tbMove(-1));
@@ -38,6 +45,15 @@
     on('btnClearQueue', 'click', () => SW.ui.eject());
     on('btnPanelClose', 'click', () => SW.ui.togglePanel());
     on('btnPanelToggle', 'click', () => SW.ui.togglePanel());
+    /* 磁吸（03 表二 #10）：三区标题栏磁吸钮 ＋ 演示控制台组合预设 */
+    ['btnDockNow', 'btnDockList', 'btnDockLyric'].forEach((id) => on(id, 'click', (e) => {
+      e.stopPropagation();
+      const b = $(id);
+      SW.dock.toggle(b.dataset.region || (id === 'btnDockList' ? 'list' : id === 'btnDockLyric' ? 'lyric' : 'now'));
+    }));
+    $('segDock').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => { SW.dock.preset(b.dataset.dock); });
+    });
     on('btnGoLibrary', 'click', () => {
       if (store.get().settings.noFolder) { SW.library.restoreFolder(); SW.toast('已重新添加文件夹（模拟）：' + SW.MUSIC_FOLDER, 'info'); return; }
       store.set({ ui: { libView: 'library' } });
@@ -58,7 +74,7 @@
       store.set({ ui: { miniOpen: false, trayOpen: false, windowVisible: true, focused: true } });
       store.set({ quit: false });
       $('quitNote').classList.remove('on');
-      $('win').hidden = false;
+      SW.dock ? SW.dock.setWindowsVisible(true) : ($('win').hidden = false);
       SW.field.reset();
       SW.player.boot();
       SW.ui.renderAll();
@@ -74,8 +90,9 @@
       SW.toast(zoomed ? '窗口已还原 400×620' : '窗口已放大 560×720（可拖右下角自由缩放）', 'info', 2400);
     }
 
-    /* 标题栏拖窗（无边框：标题栏即 WindowDrag 区；钮区排除） */
-    makeDraggableWindow($('titlebar'), $('winbox'));
+    /* 标题栏拖窗：v6 区域/组合外框的拖动 + 拖近吸附由 js/dock.js 统一接管（bindDrag）；
+       设置小窗（第 4 区域，不参与磁吸）仍用本地拖窗逻辑 */
+    SW.dock.bindDrag();
     makeDraggableWindow($('setTitlebar'), $('settingsWin'));
     function makeDraggableWindow(bar, box) {
       if (!bar || !box) return;
@@ -103,30 +120,10 @@
         if (box === $('titlebar') || e.currentTarget === $('titlebar')) SW.ui.togglePanel();
       });
     }
-    /* 右下角缩放手柄（420×660 起） */
-    on('resizeHandle', 'pointerdown', (e) => {
-      e.preventDefault();
-      const win = $('win');
-      const r = win.getBoundingClientRect();
-      const w0 = r.width, h0 = r.height, x0 = e.clientX, y0 = e.clientY;
-      const fit = (ev) => [
-        Math.max(420, Math.round(w0 + (ev.clientX - x0))),
-        Math.max(520, Math.round(h0 + (ev.clientY - y0)))
-      ];
-      const move = (ev) => {
-        const [w, h] = fit(ev);
-        win.style.width = w + 'px'; win.style.height = h + 'px';
-      };
-      const up = (ev) => {
-        document.removeEventListener('pointermove', move);
-        document.removeEventListener('pointerup', up);
-        const [w, h] = fit(ev);
-        store.set({ windowSize: { w: w, h: h } });            /* 尺寸持久化（R14 / restoreSize） */
-        SW.ui.placeSettings();
-        SW.toast('窗口 ' + w + '×' + h + '（420×660 起，尺寸已记忆 R14）', 'info', 2400);
-      };
-      document.addEventListener('pointermove', move);
-      document.addEventListener('pointerup', up);
+    /* 右下角缩放手柄：由 js/dock.js 统一绑定（组合外框 → windowSize，独立小窗 → frameSize，均持久化 R14） */
+    on('titlebar', 'dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      SW.ui.togglePanel();                                    /* 双击统一标题栏＝收起/恢复列表区域 */
     });
 
     on('win', 'mouseenter', () => store.set({ ui: { focused: true } }));
@@ -134,8 +131,6 @@
     window.addEventListener('focus', () => store.set({ ui: { focused: true } }));
 
     /* ---------- 上面板屏件 ---------- */
-    on('ledClock', 'click', () => SW.led.cycle());                       /* 已播↔剩余↔总时长↔轮播 */
-    on('ledClock', 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); SW.led.cycle(); } });
     on('mqBox', 'mouseenter', () => SW.marquee.hover(true));             /* hover＝暂停便于阅读 */
     on('mqBox', 'mouseleave', () => SW.marquee.hover(false));
     on('specBox', 'click', () => SW.ui.toggleSpectrum());
@@ -144,7 +139,7 @@
     on('btnPlay', 'click', () => P().toggle());
     on('btnPrev', 'click', () => P().prev());
     on('btnNext', 'click', () => P().next());
-    on('btnStop', 'click', () => P().stop());
+    const bstop = $('btnStop'); if (bstop) bstop.addEventListener('click', () => P().stop()); /* v6.2 严格图：无停止钮时跳过 */
     let lpNext = 0;
     on('btnNext', 'pointerdown', () => { lpNext = setTimeout(() => SW.menu.mode($('btnNext')), 520); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => on('btnNext', ev, () => clearTimeout(lpNext)));
@@ -162,7 +157,7 @@
 
     /* 音量（轨道拖拽/滚轮在 ui.bindMainTracks；点图标＝静音） */
     on('btnVolIcon', 'click', () => P().toggleMute());
-    on('volNum', 'click', () => P().toggleMute());
+    const vnum = $('volNum'); if (vnum) vnum.addEventListener('click', () => P().toggleMute());
     on('btnMenuMain', 'click', (e) => { e.stopPropagation(); SW.menu.main($('btnMenuMain')); });
 
     /* ---------- 下面板：表头排序 / 快速搜索 ---------- */
@@ -340,6 +335,7 @@
     $('segOs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.os === store.get().ui.os)));
     $('dock').classList.add('on');
     $('keysPanel').classList.add('on');
+    SW.dock.syncConsole();                                   /* 组合预设钮反映持久化布局（R14） */
 
     /* palette → 格式徽标取色（§2.2 步 4） */
     setTimeout(() => SW.field.buildPalettes(Array.from(new Set(SW.LIB.map((t) => t.art).filter(Boolean)))), 400);

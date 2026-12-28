@@ -205,7 +205,7 @@
     }
     L.paint();
   }
-  L.start = function () { if (!raf) { lastT = 0; raf = requestAnimationFrame(loop); } };
+  L.start = function () { if (!cv()) return; /* v6.2：LED 时钟已从界面移除，无画布不启帧 */ if (!raf) { lastT = 0; raf = requestAnimationFrame(loop); } };
   L.stop = function () { if (raf) { cancelAnimationFrame(raf); raf = 0; } };
   L.running = () => !!raf;
   L.text = () => prevText;

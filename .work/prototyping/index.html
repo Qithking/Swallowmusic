@@ -1,17 +1,19 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark" data-os="macos" data-motion="on">
+<html lang="zh-CN" data-theme="light" data-os="macos" data-motion="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SwallowMusic 原型 v5 · AIMP 布局 · 现代样式</title>
+<title>SwallowMusic 原型 v6 · 四区域 + 磁吸</title>
 <!-- 纯静态原型：无运行时 CDN 依赖（离线 file:// 可开）。图标为内联 SVG path（js/icons.js，Lucide 风格）。
-     布局骨架 = AIMP 经典布局（用户 2026-12-27 19:44:02「以 AIMP 的布局为准，样式要求现代」
-       ＋ 2026-12-28「主界面太乱，播放面板要求简洁大方」rev.6 降噪）：
-       正在播放面板（状态行＝曲名＋元数据|数字时钟 → 播控钮列|封面|频谱 → 进度 → 音量＋输出状态）
-       ＋ MENU│PLAYLIST│CLOSE 分隔条
-       ＋ 播放列表面板（tab 行 → 汇总 → 列头 → 双行条目 → 底部工具条含快速搜索）
-       ＋ 右侧独立歌词秀面板 ＋ 设置独立小窗 ＋ mini 面板三端形态。
-     样式 = 现代扁平（tokens-v4.css 令牌，无拟物金属皮肤；控件语言统一为「无边框幽灵态 → hover 底色 → 选中 accent」）。 -->
+     布局骨架 = 用户 2026-12-28 11:57:20 手绘草稿 + 原话（03 表二 #10）：
+       「应用应该包含4个独立的区域：播放区域、列表区域、歌词区域、应用设置区域」
+       「播放区域、列表区域、歌词区域这3个区域可以分开使用，也可以磁吸到一起，看起来像一个面板，
+         例如播放区域、列表区域磁吸在一起，列表区域的页面标题栏就不显示了」
+     因此 v6 = 区域组件化（<section class="region" data-region="now|list|lyric">，各自带可隐藏标题栏）
+       ＋ js/dock.js 磁吸状态机（groups=[[now,list],[lyric]] → 每组合一个外框 frame，
+          组内非首位区域的标题栏隐藏，只剩首位标题栏 + 中间一条发丝分隔线，缝上 hover 出「分离」钮）。
+     ④ 应用设置区域 = 独立小窗（沿用 v5 五组，不参与磁吸）。
+     样式 = 现代扁平（tokens-v4.css 令牌；白/浅灰卡片 + 发丝线 + 圆角 10；暗色同步；强调色=封面取色 accent）。 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%2315181F'/%3E%3Cpath d='M4 14c3-7 5 5 8-2 2-5 4 4 8-1' stroke='%232F9E8F' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="css/tokens-v4.css">
 <link rel="stylesheet" href="css/app-v4.css">
@@ -21,10 +23,15 @@
 <!-- ======================= 演示控制台（原型舞台控制，非应用 UI） ======================= -->
 <header class="console" id="console">
   <div>
-    <div class="c-title">SwallowMusic · 第三步原型（v4 高保真可交互）</div>
-    <div class="c-sub">布局＝AIMP 经典三段 rev.6 降噪（正在播放面板：曲名＋元数据｜数字时钟 → 钮列｜封面｜频谱 → 进度 → 音量＋输出状态 ＋ MENU│PLAYLIST│CLOSE 分隔条 ＋ 列表面板：tab/汇总/列头/双行条目/底部工具条）｜样式＝现代扁平令牌、单一控件语言（幽灵态→hover 底色→选中 accent）｜逻辑资产＝rev.1 迁移（四模式/取色 MMCQ/歌词跟随/拖入/快捷键/R17–R20 演示）｜动画＝频谱 30fps · LED 点阵 · 封面淡入 420ms · marquee ｜ 需求依据 05 R01–R20 ＋ 03 表二 5（17:47 确认）</div>
+    <div class="c-title">SwallowMusic · 第三步原型（v6 · 四区域 + 磁吸）</div>
+    <div class="c-sub">区域模型＝① 播放区域（标题栏：齿轮设置·应用名·窗钮 → 状态行/频谱 → 封面·曲名·作者·标签·♥收藏 → 五圆钮＋音量 → 00:00─进度─04:50）② 列表区域（tab 我的收藏/音乐库/队列 ＋ 右汇总 → 列头 → 双行条目 → 底部 + − ↑ ↓·快速搜索·Fx·歌词秀）③ 歌词区域（标题栏 歌词名称/作者＋圆点 → 深蓝底逐行，当前行高亮底条）④ 应用设置区域（独立小窗）｜磁吸＝三区可各自成窗，也可吸成一个组合面板（内层标题栏隐藏 · 发丝分隔 · 缝上分离钮 · 拖近吸附 · 布局持久化）｜逻辑资产＝v5 全保留（四模式/取色 MMCQ/歌词跟随/拖入/快捷键/R17–R20）｜需求依据 05 R01–R20 ＋ 03 表二 #10–#12</div>
   </div>
   <div class="c-sep"></div>
+  <div class="seg" id="segDock" role="group" aria-label="磁吸组合预设">
+    <button type="button" data-dock="nl" aria-pressed="true">播放+列表</button>
+    <button type="button" data-dock="all" aria-pressed="false">播放+列表+歌词</button>
+    <button type="button" data-dock="sep" aria-pressed="false">全部独立</button>
+  </div>
   <div class="seg" id="segOs" role="group" aria-label="平台外壳">
     <button type="button" data-os="macos" aria-pressed="true">macOS</button>
     <button type="button" data-os="windows" aria-pressed="false">Windows</button>
@@ -39,13 +46,13 @@
   <button type="button" class="c-btn" id="btnMini">打开 mini 面板</button>
   <button type="button" class="c-btn" id="btnTrayMenu">托盘右键菜单</button>
   <button type="button" class="c-btn" id="btnKeys">键盘快捷键</button>
-  <button type="button" class="c-btn" id="btnLyricToggle">歌词秀 显示 / 隐藏</button>
-  <button type="button" class="c-btn" id="btnPanelDemo">收起 / 恢复列表面板</button>
+  <button type="button" class="c-btn" id="btnLyricToggle">歌词区域 显示 / 隐藏</button>
+  <button type="button" class="c-btn" id="btnPanelDemo">列表区域 显示 / 隐藏</button>
   <button type="button" class="c-btn" id="btnDrag">模拟拖文件入窗</button>
   <button type="button" class="c-btn" id="btnBadDrag">拖入非法类型</button>
   <button type="button" class="c-btn" id="btnScan">模拟扫描（R01）</button>
   <button type="button" class="c-btn" id="btnInstance">模拟再次启动（R17）</button>
-  <button type="button" class="c-btn" id="btnOpenWith">模拟「打开方式」（R18）</button>
+  <button type="button" class="btn c-btn" id="btnOpenWith">模拟「打开方式」（R18）</button>
   <button type="button" class="c-btn" id="btnResume">模拟续播提示（R19）</button>
   <button type="button" class="c-btn" id="btnSleep">睡眠定时到点（R20）</button>
   <button type="button" class="c-btn" id="btnDevice">模拟设备拔出（R07）</button>
@@ -74,192 +81,212 @@
     </span>
   </div>
 
-  <!-- ============ 主窗（无边框：标题栏即拖动区；上下双面板 ＋ 右侧独立歌词面板，v4 线框骨架 + 03 表二 #5） ============ -->
-  <div class="winbox" id="winbox" data-lyric="off">
-  <section class="win" id="win" data-os="macos" data-panel="on">
+  <!-- ============ 磁吸层：1–3 个组合外框（frame）＋ 三个可搬运区域（region） ============
+       frame0 恒为 id="win"（承载含「播放区域」的组合，v5 逻辑的窗口根：菜单挂载/拖入遮罩/显隐）；
+       frame1 / frame2 = 其余组合的独立小窗。区域节点在 frame 之间 appendChild 搬运（监听器随节点保留）。 -->
+  <div class="docklayer" id="dockLayer">
 
-    <!-- ---------- 标题栏（整条 WindowDrag，钮区排除） ---------- -->
-    <header class="titlebar" id="titlebar">
-      <span class="tb-logo" id="tbLogo"></span>
-      <span class="tb-name" id="tbTitleText">SwallowMusic</span>
-      <span class="tb-flex"></span>
-      <span class="tb-scan" id="tbScan" hidden></span>
-      <button type="button" class="tb-panel" id="btnLyricBar" title="歌词秀面板（L）"></button>
-      <button type="button" class="tb-panel" id="btnPanelToggle" title="收起 / 恢复列表面板（F2）"></button>
-      <div class="tb-traffic" id="tbTraffic">
-        <button type="button" class="tl red" id="tlClose" title="关闭（行为见 设置·播放）"></button>
-        <button type="button" class="tl yellow" id="tlMin" title="最小化到托盘"></button>
-        <button type="button" class="tl green" id="tlZoom" title="缩放"></button>
-      </div>
-      <div class="tb-actions" id="tbActions">
-        <button type="button" class="winbtn" id="btnWinMin" title="最小化"></button>
-        <button type="button" class="winbtn" id="btnWinZoom" title="缩放"></button>
-        <button type="button" class="winbtn close" id="btnWinClose" title="关闭"></button>
-      </div>
-    </header>
+    <div class="win frame" id="win" data-frame="0">
+      <div class="f-body" id="fBody0">
 
-    <!-- ==================== 上：正在播放面板（AIMP 布局：状态行 → 钮列|封面|频谱 → 进度 → 音量+输出状态） ==================== -->
-    <section class="panel panel-now" id="panelNow" aria-label="正在播放">
+        <!-- ==================== ① 播放区域 ==================== -->
+        <section class="region" data-region="now" id="regNow" aria-label="播放区域">
+          <!-- 区域标题栏：左齿轮=应用设置区域、中「应用名」、右磁吸钮 + 红黄绿窗钮（草稿左上）
+               整条 = WindowDrag 区（钮区排除）；本区域永远是组合首位 → 磁吸后即「统一标题栏」 -->
+          <header class="titlebar r-bar" id="titlebar">
+            <button type="button" class="tb-panel" id="btnSettings" title="应用设置区域（独立小窗）"></button>
+            <span class="tb-logo" id="tbLogo"></span>
+            <span class="tb-name" id="tbTitleText">SwallowMusic</span>
+            <span class="tb-flex"></span>
+            <span class="tb-scan" id="tbScan" hidden></span>
+            <button type="button" class="tb-panel" id="btnMenuMain" title="菜单（队列 / 库 / 设置 / 睡眠定时）"></button>
+            <button type="button" class="tb-panel" id="btnPanelToggle" title="列表区域 显示 / 隐藏（F2）"></button>
+            <button type="button" class="tb-panel" id="btnLyricBar" title="歌词区域 显示 / 隐藏（L）"></button>
+            <button type="button" class="tb-panel dock-flag" id="btnDockNow" title="磁吸状态：本区域为组合首位"></button>
+            <div class="tb-traffic" id="tbTraffic">
+              <button type="button" class="tl red" id="tlClose" title="关闭（行为见 设置·播放）"></button>
+              <button type="button" class="tl yellow" id="tlMin" title="最小化到托盘"></button>
+              <button type="button" class="tl green" id="tlZoom" title="缩放"></button>
+            </div>
+            <div class="tb-actions" id="tbActions">
+              <button type="button" class="winbtn" id="btnWinMin" title="最小化"></button>
+              <button type="button" class="winbtn" id="btnWinZoom" title="缩放"></button>
+              <button type="button" class="winbtn close" id="btnWinClose" title="关闭"></button>
+            </div>
+          </header>
 
-      <!-- ① 状态行：仅两件事 —— 曲名跑马灯（+元数据纯文本） · 数字时钟 -->
-      <div class="now-strip">
-        <div class="strip-mid">
-          <div class="mq" id="mqBox" data-scrollable="false"><span class="mq-txt" id="mqText">未在播放</span></div>
-          <div class="now-line">
-            <div class="now-sub" id="nowSub">—</div>
-            <div class="now-meta" id="nowMeta" hidden>
-              <span id="fmtBadge">—</span>
-              <span id="rateBadge">—</span>
-              <span class="mono" id="roSize">—</span>
+          <div class="r-body panel-now" id="panelNow">
+            <!-- v6.2（2026-12-28 13:52 严格按图）：频谱＝透明背景铺满播放区域底层，元素全部浮其上 -->
+            <div class="spec-box spec-bg" id="specBox" title="频谱（真实音频数据驱动，作播放区域透明背景）：暂停冻结（F1 切 开/仅播放/关）">
+              <canvas id="specMain"></canvas>
+            </div>
+
+            <!-- ① 草稿主区（严格 13:52 图）：封面（左，通高）｜ 右列：曲名+♥ / 作者标签 / 五圆钮+音量滑轨+喇叭 -->
+            <div class="now-info">
+              <div class="cover" id="coverBox">
+                <img id="coverImg" alt="" draggable="false">
+                <div class="cover-ph" id="coverPh"></div>
+              </div>
+              <div class="ni-col">
+                <div class="ni-row1">
+                  <div class="mq" id="mqBox" data-scrollable="false"><span class="mq-txt" id="mqText">未在播放</span></div>
+                  <button type="button" class="fav-btn" id="btnFav" title="收藏 / 取消收藏当前曲目（我的收藏 · 03 表二 #11 已确认）"></button>
+                </div>
+                <div class="ni-artist" id="niArtist">—</div>
+                <div class="now-ctrl">
+                  <button type="button" class="cbtn utl" id="btnShuffle" title="随机（SH）"></button>
+                  <button type="button" class="cbtn nav" id="btnPrev" title="上一曲（Alt+←）"></button>
+                  <button type="button" class="cbtn main" id="btnPlay" data-state="paused" title="播放 / 暂停（空格）"></button>
+                  <button type="button" class="cbtn nav" id="btnNext" title="下一曲（Alt+→）"></button>
+                  <button type="button" class="cbtn utl" id="btnMode" title="播放模式（顺序→列表循环→单曲循环→随机）"></button>
+                  <div class="nc-vol">
+                    <div class="track vol" id="volBar" role="slider" tabindex="0" aria-label="音量"
+                         aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
+                      <span class="tk-fill" id="volFill"></span>
+                      <span class="tk-knob" id="volKnob"></span>
+                    </div>
+                    <button type="button" class="icon-btn sm" id="btnVolIcon" title="静音 / 恢复（M）· 62%"></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ② 进度行（严格图）：00:00 ———— 进度 ———— 04:50（通栏） -->
+            <div class="times prog-row">
+              <span class="mono" id="timeNow">0:00</span>
+              <div class="track prog" id="progress" role="slider" tabindex="0" aria-label="播放进度"
+                   aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span class="tk-fill" id="progressFill"></span>
+                <span class="tk-knob" id="progressKnob"></span>
+                <span class="tk-tip" id="progressTip">0:00</span>
+              </div>
+              <span class="mono" id="timeTotal">0:00</span>
+            </div>
+
+            <!-- v6.3（2026-12-28 14:01）：输出状态行（Topping D30 II）已删除；设备信息见 设置·音频，异常经 toast 提示 -->
+          </div>
+          <button type="button" class="seam" data-undock="now" hidden>分离</button>
+        </section>
+
+        <!-- ==================== ② 列表区域 ==================== -->
+        <section class="region" data-region="list" id="regList" data-inner="1" aria-label="列表区域">
+          <!-- 区域标题栏：磁吸后隐藏（用户原话示例）；含 磁吸钮 + 隐藏钮 -->
+          <header class="titlebar r-bar" id="barList">
+            <span class="tb-logo" id="listLogo"></span>
+            <span class="tb-name left" id="listTitle">播放列表</span>
+            <span class="tb-flex"></span>
+            <button type="button" class="tb-panel dock-flag" id="btnDockList" title="磁吸到播放区域（合并后本标题栏隐藏）"></button>
+            <button type="button" class="tb-panel" id="btnPanelClose" title="隐藏列表区域（F2）"></button>
+          </header>
+
+          <div class="r-body panel-list" id="panelList">
+            <!-- 标题行（草稿）：tab「我的收藏 | 音乐库」＋ 右汇总「7首 · 01:25:11 · 584.14MB」
+                 第三 tab「播放队列」＝v5 Default 队列视图（拖行排序 / 移出 / 当前行指示的载体，03 表二 #11 待确认） -->
+            <div class="tabs" id="tabs" role="tablist" aria-label="我的收藏 / 音乐库 / 播放队列">
+              <button type="button" class="tab" id="tabFav" role="tab">我的收藏</button>
+              <button type="button" class="tab" id="tabLibrary" role="tab">音乐库</button>
+              <button type="button" class="tab" id="tabQueue" role="tab">播放队列</button>
+              <span class="tab-spacer"></span>
+              <div class="sum-row">
+                <span class="sum" id="lmSum">0 首 · 0:00</span>
+                <span class="sum dot">·</span>
+                <span class="sum" id="lmSize">0 MB</span>
+                <span class="sum-scan" id="lmScan" hidden></span>
+              </div>
+            </div>
+
+            <!-- 列头（点击排序，R01 ②）：# / 标题·艺术家 / 格式↑ / 时长 -->
+            <div class="thead" id="listHead">
+              <span class="th no" data-sort="track" title="按曲目号排序">#</span>
+              <span class="th nm" data-sort="title" title="按标题排序">标题 / 艺术家</span>
+              <span class="th fm" data-sort="bitrate" title="按码率排序">格式</span>
+              <span class="th du" data-sort="dur" title="按时长排序">时长</span>
+            </div>
+
+            <div class="l-body" id="lBody">
+              <div class="l-rows scroll-skin" id="listBody" tabindex="0" aria-label="曲目列表" data-pane="list"></div>
+              <!-- 空态（R03 ④ / R05 ③） -->
+              <div class="l-empty" id="emptyState">
+                <div class="empty-card">
+                  <span id="emptyIcon"></span>
+                  <div class="ec-title" id="emptyTitle">队列是空的</div>
+                  <div class="ec-sub" id="emptySub">切到音乐库双击曲目，或把文件拖进来</div>
+                  <button type="button" class="sbtn sbtn-primary" id="btnGoLibrary">切到音乐库</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 底部条（草稿）：+ − ↑ ↓ 小钮组 ＋ 快速搜索 ＋ Fx（置灰占位，03 表二 #12）＋「歌词秀」开关钮 -->
+            <div class="list-tools" id="listTools">
+              <button type="button" class="tbtn" id="btnTbAdd" title="加入队列（R05 ①）"></button>
+              <button type="button" class="tbtn" id="btnTbRemove" title="移出（Del）"></button>
+              <span class="tb-sep"></span>
+              <button type="button" class="tbtn" id="btnTbUp" title="上移（R05 ②）"></button>
+              <button type="button" class="tbtn" id="btnTbDown" title="下移（R05 ②）"></button>
+              <button type="button" class="tbtn" id="btnClearQueue" title="清空队列（⏏）"></button>
+              <label class="search" id="quickBox">
+                <span class="s-ico" id="quickIcon"></span>
+                <input type="search" id="quickInput" placeholder="快速搜索（⌘F）" autocomplete="off" aria-label="快速搜索">
+                <button type="button" class="s-x" id="quickClear" title="清空（Esc）" hidden></button>
+              </label>
+              <span class="q-count" id="quickCount"></span>
+              <button type="button" class="tab-pill" id="btnLyricPanel" title="歌词区域 显示 / 隐藏（L）"></button>
             </div>
           </div>
-        </div>
-        <!-- LCD 数字时钟：已播 ↔ 剩余 点击切换（循环 已播/剩余/总时长/轮播） -->
-        <div class="lcd lcd-clock" id="ledClock" role="button" tabindex="0"
-             title="点击循环：已播 → 剩余 → 总时长 → 自动轮播（已持久化）">
-          <canvas id="ledCanvas" width="288" height="90"></canvas>
-        </div>
+          <button type="button" class="seam" data-undock="list" hidden>分离</button>
+        </section>
       </div>
 
-      <!-- ② 主视觉行：播控钮列（6 钮统一尺寸，仅播放键实心） · 封面 · 频谱 -->
-      <div class="now-stage">
-        <div class="ctrl-rail">
-          <button type="button" class="cbtn utl" id="btnMode" title="播放模式（顺序→列表循环→单曲循环→随机）"></button>
-          <button type="button" class="cbtn utl" id="btnShuffle" title="随机播放（SH）"></button>
-          <button type="button" class="cbtn utl" id="btnStop" title="停止"></button>
-          <button type="button" class="cbtn nav" id="btnPrev" title="上一曲（Alt+←）"></button>
-          <button type="button" class="cbtn main" id="btnPlay" data-state="paused" title="播放 / 暂停（空格）"></button>
-          <button type="button" class="cbtn nav" id="btnNext" title="下一曲（Alt+→）"></button>
-        </div>
-        <div class="cover" id="coverBox">
-          <img id="coverImg" alt="" draggable="false">
-          <div class="cover-ph" id="coverPh"></div>
-        </div>
-        <div class="spec-box" id="specBox" title="频谱（真实音频数据驱动）：播放时驱动，暂停冻结（F1 切 开/仅播放/关）">
-          <canvas id="specMain"></canvas>
-        </div>
-      </div>
-
-      <!-- ③ 进度（主交互，AIMP 位于音量之上） -->
-      <div class="progress">
-        <div class="track prog" id="progress" role="slider" tabindex="0" aria-label="播放进度"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <span class="tk-fill" id="progressFill"></span>
-          <span class="tk-knob" id="progressKnob"></span>
-          <span class="tk-tip" id="progressTip">0:00</span>
-        </div>
-        <div class="times"><span class="mono" id="timeNow">0:00</span><span class="mono" id="timeTotal">0:00</span></div>
-      </div>
-
-      <!-- ④ 音量行 + 输出状态（右端纯文本，仅设备常驻，异常态才着色） -->
-      <div class="vol-row">
-        <button type="button" class="icon-btn sm" id="btnVolIcon" title="静音 / 恢复（M）"></button>
-        <div class="track vol" id="volBar" role="slider" tabindex="0" aria-label="音量"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="62">
-          <span class="tk-fill" id="volFill"></span>
-          <span class="tk-knob" id="volKnob"></span>
-        </div>
-        <span class="mono vol-num" id="volNum">62%</span>
-        <div class="chips" id="chipRow"></div>
-      </div>
-    </section>
-
-    <!-- ==================== 中：面板分隔条（AIMP：MENU ｜ PLAYLIST ｜ CLOSE） ==================== -->
-    <div class="div-bar" id="divBar">
-      <button type="button" class="db-btn" id="btnMenuMain" title="菜单（队列 / 库 / 设置 / 睡眠定时）"></button>
-      <span class="db-flex"></span>
-      <span class="db-title" id="listTitle"></span>
-      <span class="db-flex"></span>
-      <button type="button" class="db-btn" id="btnPanelClose" title="收起列表面板"></button>
+      <!-- 缩放手柄（组合外框尺寸持久化 R14） -->
+      <div class="resize" id="resizeHandle" data-resize="0" title="拖动调整窗口大小"></div>
     </div>
 
-    <!-- ==================== 下：播放列表面板（AIMP：tab 行 → 汇总 → 列头 → 双行条目 → 底部工具条） ==================== -->
-    <section class="panel panel-list" id="panelList" aria-label="播放列表">
-      <!-- tab 行（澄清 14：一期一条队列 → Default＝队列 / 音乐库） -->
-      <div class="tabs" id="tabs" role="tablist" aria-label="播放列表 / 音乐库">
-        <button type="button" class="tab" id="tabQueue" role="tab">Default</button>
-        <button type="button" class="tab" id="tabLibrary" role="tab">音乐库</button>
-        <span class="tab-spacer"></span>
-        <button type="button" class="icon-btn sm" id="btnClearQueue" title="清空队列（⏏）"></button>
-        <button type="button" class="tab-pill" id="btnLyricPanel" title="歌词秀面板（L）"></button>
-      </div>
+    <div class="win frame" id="frame1" data-frame="1">
+      <div class="f-body" id="fBody1">
 
-      <!-- 汇总行（AIMP：曲目数 · 总时长 · 总大小；不再重复 tab/队列计数） -->
-      <div class="sum-row">
-        <span class="sum" id="lmSum">0 首 · 0:00</span>
-        <span class="sum dot">·</span>
-        <span class="sum" id="lmSize">0 MB</span>
-        <span class="sum-scan" id="lmScan" hidden></span>
-      </div>
-
-      <!-- 列表头（点击排序，R01 ②） -->
-      <div class="thead" id="listHead">
-        <span class="th no" data-sort="track" title="按曲目号排序">#</span>
-        <span class="th nm" data-sort="title" title="按标题排序">标题 / 艺术家</span>
-        <span class="th fm" data-sort="bitrate" title="按码率排序">格式</span>
-        <span class="th du" data-sort="dur" title="按时长排序">时长</span>
-      </div>
-
-      <div class="l-body" id="lBody">
-        <div class="l-rows scroll-skin" id="listBody" tabindex="0" aria-label="曲目列表" data-pane="list"></div>
-        <!-- 空态（R03 ④ / R05 ③） -->
-        <div class="l-empty" id="emptyState">
-          <div class="empty-card">
-            <span id="emptyIcon"></span>
-            <div class="ec-title" id="emptyTitle">队列是空的</div>
-            <div class="ec-sub" id="emptySub">切到音乐库双击曲目，或把文件拖进来</div>
-            <button type="button" class="sbtn sbtn-primary" id="btnGoLibrary">切到音乐库</button>
+        <!-- ==================== ③ 歌词区域 ==================== -->
+        <section class="region" data-region="lyric" id="regLyric" aria-label="歌词区域">
+          <!-- 标题栏（草稿右侧）：「歌词名称/作者」＋ 右圆点（磁吸状态指示 / 关闭） -->
+          <header class="titlebar r-bar" id="barLyric">
+            <span class="tb-logo" id="lqLogo"></span>
+            <span class="tb-name left" id="lyricBarTitle">歌词名称/作者</span>
+            <span class="tb-flex"></span>
+            <span class="lq-follow" id="lqFollow" title="跟随当前行"></span>
+            <button type="button" class="tb-panel dock-dot" id="btnDockLyric" title="磁吸：并入组合面板 / 拆为独立窗口"></button>
+            <button type="button" class="tb-panel" id="btnLyricClose" title="隐藏歌词区域（L）"></button>
+          </header>
+          <div class="r-body panel-lyric" id="panelLyric">
+            <div class="lq-meta" id="lqMeta"></div>
+            <div class="lq-stage">
+              <div class="lc-body" id="paneLyric"></div>
+              <div class="lc-fade up" aria-hidden="true"></div>
+              <div class="lc-fade down" aria-hidden="true"></div>
+            </div>
+            <div class="lq-foot" id="lqFoot"></div>
           </div>
-        </div>
+          <button type="button" class="seam" data-undock="lyric" hidden>分离</button>
+        </section>
       </div>
+      <div class="resize" data-resize="1" title="拖动调整窗口大小"></div>
+    </div>
 
-      <!-- 底部工具条（AIMP：+ − ↑ ↓ ｜ 快速搜索 ｜ 设置） -->
-      <div class="list-tools" id="listTools">
-        <button type="button" class="tbtn" id="btnTbAdd" title="从音乐库加入队列（R05）"></button>
-        <button type="button" class="tbtn" id="btnTbRemove" title="移出选中曲目（Del）"></button>
-        <span class="tb-sep"></span>
-        <button type="button" class="tbtn" id="btnTbUp" title="上移（R05 ②）"></button>
-        <button type="button" class="tbtn" id="btnTbDown" title="下移（R05 ②）"></button>
-        <label class="search" id="quickBox">
-          <span class="s-ico" id="quickIcon"></span>
-          <input type="search" id="quickInput" placeholder="快速搜索（⌘F）" autocomplete="off" aria-label="快速搜索">
-          <button type="button" class="s-x" id="quickClear" title="清空（Esc）" hidden></button>
-        </label>
-        <span class="q-count" id="quickCount"></span>
-        <button type="button" class="sbtn sbtn-ghost" id="btnSettings" title="设置（独立小窗）"></button>
-      </div>
-    </section>
+    <div class="win frame" id="frame2" data-frame="2" hidden>
+      <div class="f-body" id="fBody2"></div>
+      <div class="resize" data-resize="2" title="拖动调整窗口大小"></div>
+    </div>
+
+    <!-- 拖近吸附指示线（磁吸检测命中时出现，松手即合并） -->
+    <div class="snap-line" id="snapLine" aria-hidden="true"></div>
 
     <!-- Linux 无 StatusNotifier 退化：主窗顶 56px 悬浮 mini 条（03 表二 #7） -->
     <div class="minibar" id="minibar" aria-label="mini 播控条（Linux 退化形态）"></div>
-    <!-- 拖文件入窗遮罩（R05 ①） -->
+    <!-- 拖文件入窗遮罩（R05 ①，热区＝磁吸层＝全部组合外框） -->
     <div class="drop" id="drop" aria-hidden="true"></div>
-    <!-- 右键 / 主菜单 -->
+    <!-- 右键 / 主菜单（按坐标挂在磁吸层内，区域搬到哪个外框都跟手） -->
     <div class="menu" id="ctxMenu" role="menu" aria-label="上下文菜单"></div>
-    <!-- 缩放手柄（420×660 起，可缩放） -->
-    <div class="resize" id="resizeHandle" title="拖动调整窗口大小"></div>
-  </section>
-
-  <!-- ============ 歌词秀 · 独立副面板（03 表二 #5，17:47 确认；参考 TTPlayer 右侧「歌词秀」） ============ -->
-  <aside class="lyric-col" id="lyricCol" aria-label="歌词秀" hidden>
-    <header class="lq-bar" id="lqBar">
-      <span class="lq-logo" id="lqLogo"></span>
-      <span class="lq-name">歌词秀</span>
-      <span class="lq-flex"></span>
-      <span class="lq-follow" id="lqFollow" title="跟随当前行"></span>
-      <button type="button" class="icon-btn sm" id="btnLyricClose" title="隐藏歌词面板（L）"></button>
-    </header>
-    <div class="lq-meta" id="lqMeta"></div>
-    <div class="lq-stage">
-      <div class="lc-body" id="paneLyric"></div>
-      <div class="lc-fade up" aria-hidden="true"></div>
-      <div class="lc-fade down" aria-hidden="true"></div>
-    </div>
-    <div class="lq-foot" id="lqFoot"></div>
-  </aside>
   </div>
 
-  <!-- ============ 设置 · 独立小窗（v4 线框 ②） ============ -->
+  <!-- ============ ④ 应用设置区域 · 独立小窗（沿用 v5 五组，不参与磁吸） ============ -->
   <section class="setw" id="settingsWin" role="dialog" aria-label="设置" hidden>
     <header class="titlebar" id="setTitlebar">
       <span class="tb-logo" id="setLogo"></span>
@@ -345,6 +372,7 @@
 <script src="js/lyric.js"></script>
 <script src="js/toast.js"></script>
 <script src="js/menu.js"></script>
+<script src="js/dock.js"></script>
 <script src="js/sleep.js"></script>
 <script src="js/system.js"></script>
 <script src="js/keys.js"></script>

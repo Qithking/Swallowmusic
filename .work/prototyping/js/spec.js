@@ -18,8 +18,11 @@
   const FALL = 0.62;                  // 落慢
   const PEAK_HOLD = 600;              // 峰值点停留 600ms
   const PEAK_FALL = 0.028;            // 峰值点回落步长（重力感）
-  const BASELINE = 'rgba(230,234,240,.68)';   // 底部基线（TTPlayer 式亮线）
-  const PEAKDOT = 'rgba(236,240,246,.85)';    // 柱顶峰值保持小点
+  /* v6.2（2026-12-28 13:52）：频谱＝透明背景叠在浅色面板上，基线/峰值点随主题取色 */
+  const isLight = () => document.documentElement.dataset.theme === 'light' ||
+    (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: light)').matches);
+  const BASELINE = () => isLight() ? 'rgba(60, 66, 78, .10)' : 'rgba(230,234,240,.28)';   // 底部基线（TTPlayer 式）
+  const PEAKDOT = () => isLight() ? 'rgba(40, 46, 58, .16)' : 'rgba(236, 240, 246,.4)';  // 柱顶峰值保持小点
   const SLOT = 4.4;                   // 每柱占位（CSS px）：细柱 + 小间隙
   const BAR_MAX = 2;                  // 细柱上限 2px
   const BAR_MIN = 1;                  // 细柱下限 1px
@@ -101,7 +104,7 @@
   };
 
   /* 色阶：spec.1→5，H₀ 偏移 ±18°（§2.5） */
-  const STOPS = ['#0C4A3F', '#177A66', '#2F9E8F', '#5FD9C6', '#C9F5EC'];   /* v4 青绿阶 */
+  const STOPS = ['#1B6E5F', '#2F9E8F', '#5FD9C6', '#8FE8DA', '#D8F8F2'];   /* v6.4 青绿阶提亮 */
   function shifted() {
     const off = SW.field && SW.field.specShift ? SW.field.specShift() : 0;
     if (!off) return STOPS;
@@ -134,15 +137,17 @@
     const ctx = cv.getContext('2d');
     const W = g.w, H = g.h, dpr = g.dpr;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0E1216'; ctx.fillRect(0, 0, W, H);            /* 屏底（任何主题皆暗） */
+    /* v6.2：频谱＝播放区域背景，不再铺不透明屏底；柱体半透明保证内容可读 */
+    ctx.globalAlpha = isLight() ? 0.14 : 0.22;  /* v6.4（14:07）：进一步压淡至氛围级 */
     const cols = shifted();
     const base = H - Math.round(1 * dpr);                          /* 基线上方为绘图区 */
     const areaH = base - Math.round(2 * dpr);
     const slot = W / BARS;
     const bw = Math.max(1, Math.round(barW * dpr));
     /* 底部基线（TTPlayer 式 1px） */
-    ctx.fillStyle = BASELINE;
+    ctx.fillStyle = BASELINE();
     ctx.fillRect(0, base, W, Math.max(1, Math.round(1 * dpr)));
+    ctx.globalAlpha = 1;
     for (let i = 0; i < BARS; i++) {
       const v = Math.max(0, Math.min(1, vals[i]));
       const bh = Math.round(v * areaH);
@@ -159,7 +164,7 @@
       const pv = Math.max(0, Math.min(1, peaks[i]));
       const py = base - Math.round(pv * areaH);
       if (py < base - 1) {
-        ctx.fillStyle = PEAKDOT;
+        ctx.fillStyle = PEAKDOT();
         ctx.fillRect(x, py, bw, Math.max(1, Math.round(dpr)));
       }
     }
@@ -168,9 +173,8 @@
   function clearMain(cv) {
     const ctx = cv.getContext('2d');
     ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = '#0E1216'; ctx.fillRect(0, 0, cv.width, cv.height);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    ctx.fillStyle = BASELINE;
+    ctx.fillStyle = BASELINE();
     ctx.fillRect(0, cv.height - Math.round(1 * dpr), cv.width, Math.max(1, Math.round(1 * dpr)));
   }
 

@@ -129,6 +129,7 @@ svg { display: block; flex: none; }
 .tb-logo { display: inline-flex; color: var(--accent); }
 .tb-name {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 44%;
+  pointer-events: none;      /* 居中应用名不遮挡标题栏右侧钮（v6 磁吸钮加入后更易重叠） */
   font-size: var(--fs-aux); font-weight: var(--fw-semibold); color: var(--text-2); letter-spacing: .6px;
   text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -158,13 +159,16 @@ svg { display: block; flex: none; }
 
 /* ---------- 面板通用（AIMP 三段式：正在播放面板 / MENU│PLAYLIST│CLOSE 分隔条 / 列表面板） ---------- */
 .panel { background: var(--panel); padding: var(--g-panel); }
-.panel-now { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px var(--g-panel) 11px; }
+.panel-now { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px var(--g-panel) 11px; background: var(--panel); }
 .panel-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 7px; background: var(--win-bg); padding: 9px var(--g-panel) 10px; }
 .win[data-panel="off"] .panel-list { display: none; }
 .win[data-panel="off"] { min-height: 0; }
 
 /* ---------- ① 状态行：曲名（+元数据纯文本） ｜ 数字时钟 —— 只有两个信息对象 ---------- */
-.now-strip { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+/* v6.1（2026-12-28 13:30 草稿口径）：strip 行＝频谱细条（主）＋模式/停止小钮＋LED 时钟 */
+.now-strip { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.now-strip .spec-box { flex: 1; min-width: 0; }
+.strip-utl { flex: none; display: flex; align-items: center; gap: 2px; }
 .strip-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
 
 .cover {
@@ -827,3 +831,173 @@ svg { display: block; flex: none; }
   .winbox, .stage-note { transform: none; left: 16px; }
   .setw { left: 430px; }
 }
+
+/* ==========================================================================
+   v6 · 四区域 + 磁吸（03 表二 #10）
+   docklayer = 舞台内的窗口层；frame = 组合外框（1 个组合 = 1 层阴影 + 1 条统一标题栏）；
+   region = 可搬运区域（now / list / lyric），data-dock = head（首位，标题栏=统一标题栏）
+            | merged（被并入，标题栏折叠隐藏 + 顶边发丝分隔 + 缝上「分离」钮）。
+   ========================================================================== */
+.docklayer {
+  position: relative; flex: 1 1 auto; width: 100%; min-height: 700px; height: calc(100vh - 190px);
+  z-index: 20;
+}
+.docklayer[hidden] { display: none; }
+.frame {
+  position: absolute; z-index: 30; left: 40px; top: 12px;
+  width: var(--win-w); min-width: 260px; min-height: 120px;
+  display: flex; flex-direction: column;
+  background: var(--win-bg); border: 1px solid var(--border); border-radius: var(--r-win);
+  box-shadow: var(--win-shadow); overflow: hidden;
+  transition: box-shadow var(--dur-base) var(--ease-base);
+}
+.frame[data-front="1"] { z-index: 34; }
+.frame[hidden] { display: none; }
+.frame[data-fit="1"] { height: auto; }
+.f-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+:root[data-os="windows"] .frame { border-radius: 10px; }
+:root[data-os="linux"] .frame { border-radius: 12px; }
+:root[data-unfocused="true"] .frame[data-front="1"] { box-shadow: 0 8px 26px rgba(0, 0, 0, .3); }
+
+/* ---------- 区域 ---------- */
+.region { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.region[hidden] { display: none !important; }
+.region[data-dock="head"] { flex: none; }
+.region[data-dock="merged"] { flex: 1 1 0; min-height: 140px; border-top: 1px solid var(--hairline); animation: dock-in 200ms var(--ease-base); }
+@keyframes dock-in { from { opacity: 0; transform: translateY(-8px); } }
+.r-body { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.frame[data-fit="1"] .r-body { flex: none; }
+/* 区域标题栏：独立形态＝自带小窗标题栏；被并入＝折叠隐藏（用户原话「列表区域的页面标题栏就不显示了」） */
+.r-bar {
+  flex: none; height: 34px; overflow: hidden;
+  transition: height 200ms var(--ease-base), opacity 160ms var(--ease-base);
+}
+.region[data-dock="merged"] .r-bar { height: 0; border-bottom: none; opacity: 0; pointer-events: none; }
+.region[data-dock="merged"] { display: flex; flex-direction: column; }
+.tb-name.left { position: static; transform: none; max-width: none; text-align: left; }
+/* 内层区域标题栏的窗控钮（独立形态才可见） */
+.r-bar .tb-traffic { display: flex; }
+:root[data-os="windows"] .r-bar .tb-traffic, :root[data-os="linux"] .r-bar .tb-traffic { display: none; }
+.r-bar .tb-actions { display: none; }
+:root[data-os="windows"] .r-bar .tb-actions, :root[data-os="linux"] .r-bar .tb-actions { display: flex; }
+
+/* ---------- 磁吸钮 / 状态圆点 ---------- */
+.dock-flag.on, .dock-dot.on { color: var(--accent-hi); background: var(--accent-soft); }
+.dock-dot svg { transition: transform var(--dur-fast); }
+.dock-dot.on svg { transform: rotate(45deg); }
+.lq-follow { white-space: nowrap; }
+
+/* ---------- 缝上「分离」钮（hover 组合外框才出现） ---------- */
+.seam {
+  position: absolute; top: 0; left: 50%; z-index: 22;
+  transform: translate(-50%, -50%) scale(.86); opacity: 0; pointer-events: none;
+  height: 20px; padding: 0 9px; border-radius: 99px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--fs-micro); color: var(--text-2);
+  background: var(--panel-raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-l2);
+  transition: opacity var(--dur-base) var(--ease-base), transform var(--dur-base) var(--ease-base);
+}
+.seam::before { content: ""; width: 8px; height: 1px; background: var(--text-3); }
+.seam:hover { color: var(--accent-hi); border-color: var(--stroke-focus); }
+.frame:hover .region[data-dock="merged"] > .seam:not([hidden]) { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+.seam[hidden] { display: none; }
+
+/* ---------- 拖近吸附指示线 ---------- */
+.snap-line {
+  position: absolute; z-index: 40; display: none; border-radius: 2px;
+  background: var(--accent); box-shadow: 0 0 12px 1px var(--accent-soft);
+}
+.snap-line.on { display: block; animation: toast-in var(--dur-fast) var(--ease-fast); }
+.snap-line.v { width: 3px; }
+.snap-line.h { height: 3px; }
+
+/* ---------- ① 播放区域（草稿左上）：封面 · 曲名/作者/标签 · ♥收藏 → 五圆钮＋音量 → 00:00─进度─04:50 ---------- */
+.now-info { display: flex; align-items: center; gap: 12px; min-height: 78px; }
+.now-info .cover { height: 78px; }
+.ni-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+/* 草稿主行曲名＝marquee（v6.1 起替代 ni-title 静态行） */
+.ni-text .mq { font-size: var(--fs-title); font-weight: var(--fw-semibold); color: var(--text-1); }
+.ni-artist {
+  font-size: var(--fs-aux); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ni-artist em { font-style: normal; color: var(--text-3); }
+.fav-btn {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; color: var(--text-3);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: color var(--dur-fast), background var(--dur-fast), transform var(--dur-instant);
+}
+.fav-btn:hover { background: var(--surface-2); color: var(--text-1); }
+.fav-btn:active { transform: scale(.88); }
+.fav-btn.on { color: var(--accent-hi); background: var(--accent-soft); }
+.fav-btn.on svg { fill: currentColor; }
+.now-ctrl { display: flex; align-items: center; gap: 8px; }
+.now-ctrl .cbtn.nav { width: 34px; height: 34px; border: 1px solid var(--border); }
+.now-ctrl .cbtn.main { width: 42px; height: 42px; }
+.nc-vol { flex: 1; min-width: 92px; display: flex; align-items: center; gap: 7px; margin-left: 6px; }
+.nc-vol .track.vol { flex: 1; min-width: 60px; }
+.prog-row { align-items: center; gap: 9px; }
+.prog-row .track.prog { flex: 1; min-width: 0; }
+/* v6.2（2026-12-28 13:52 严格按图）：频谱＝播放区域**透明背景**（铺满底层，不遮元素）；元素全部浮其上 */
+.panel-now { position: relative; }
+.spec-bg {
+  position: absolute; inset: 0; z-index: 0; border-radius: 0; box-shadow: none;
+  background: transparent; pointer-events: none;
+}
+.panel-now > :not(.spec-bg) { position: relative; z-index: 1; }
+/* 信息列（严格图右列）：曲名+♥ / 作者标签 / 五钮+音量 */
+.ni-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ni-row1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ni-row1 .mq { flex: 1; min-width: 0; }
+.now-info { display: flex; align-items: stretch; gap: 12px; min-height: 96px; }
+.now-info .cover { flex: none; width: 96px; height: auto; aspect-ratio: 1; }
+.now-ctrl { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.now-ctrl .cbtn { width: 30px; height: 30px; }
+.now-ctrl .cbtn.main { width: 36px; height: 36px; }
+.nc-vol { flex: 1; min-width: 70px; display: flex; align-items: center; gap: 5px; margin-left: 8px; }
+.nc-vol .track.vol { flex: 1; min-width: 46px; }
+.panel-now { gap: 9px; }
+
+/* ---------- ② 列表区域（草稿左下）：tab ＋ 汇总 / 列头 / 双行条目 / 底部条 ---------- */
+.tabs .tab.fav.on { background: var(--accent); }
+.list-tools .tbtn.fx:disabled { opacity: .42; }
+.row .fm { border: 1px solid transparent; border-radius: 4px; padding: 1px 2px; }
+.row.current .nm b { color: var(--text-1); font-weight: var(--fw-bold); }
+
+/* ---------- ③ 歌词区域（草稿右侧）：深蓝底逐行，当前行高亮底条 + 加粗白 ---------- */
+.panel-lyric {
+  background: var(--lq-bg);
+  gap: 0;
+}
+.panel-lyric .lq-meta { background: transparent; border-bottom: 1px solid var(--lq-hairline); }
+.panel-lyric .lq-stage { background: transparent; }
+.panel-lyric .lc-body { background: transparent; }
+.panel-lyric .lc-fade.up { background: linear-gradient(180deg, var(--lq-bg), transparent); }
+.panel-lyric .lc-fade.down { background: linear-gradient(0deg, var(--lq-bg), transparent); }
+.panel-lyric .lq-foot { background: transparent; border-top: 1px solid var(--lq-hairline); }
+.panel-lyric .lyric-row {
+  height: 30px; line-height: 30px; padding: 0 12px; border-radius: 6px;
+  color: var(--lq-text); opacity: .38;
+}
+.panel-lyric .lyric-row.past { opacity: .26; }
+.panel-lyric .lyric-row.next { opacity: .5; }
+.panel-lyric .lyric-row.cur {
+  opacity: 1; color: #fff; font-weight: var(--fw-bold);
+  background: linear-gradient(90deg, var(--accent-soft), transparent 82%);
+  box-shadow: inset 2px 0 0 var(--accent);
+  text-shadow: none;
+}
+.panel-lyric .lyric-row:hover { opacity: 1; color: #fff; }
+
+/* 单区域外框（独立小窗）：唯一区域撑满外框高度（后写＝覆盖 head 的 flex:none） */
+.frame .region .r-body { overflow: hidden; }
+.region[data-fill="1"] { flex: 1 1 auto; min-height: 0; }
+
+/* ---------- v6.4（2026-12-28 14:07）：左右磁吸 ---------- */
+.f-body.has-side { flex-direction: row; }
+.f-col { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.f-body.has-side > .region[data-region="lyric"] {
+  flex: none; width: 300px; border-left: 1px solid var(--hairline);
+}
+.f-body.has-side > .region[data-region="lyric"][data-dock="merged"] { border-top: none; min-height: 0; }
+.f-body.has-side > .region[data-region="lyric"] .seam { top: 50%; left: 0; }

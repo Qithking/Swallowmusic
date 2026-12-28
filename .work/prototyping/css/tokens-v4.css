@@ -169,3 +169,15 @@
 :root[data-motion="off"] {
   --dur-instant: 1ms; --dur-fast: 1ms; --dur-base: 1ms; --dur-cover: 1ms; --dur-field: 1ms;
 }
+
+/* v6 歌词区域（草稿右侧深蓝底逐行）主题令牌 */
+:root[data-theme="dark"] {
+  --lq-bg: #101C30;
+  --lq-hairline: rgba(255, 255, 255, .08);
+  --lq-text: #DCE6F5;
+}
+:root[data-theme="light"] {
+  --lq-bg: #EDF2FA;
+  --lq-hairline: rgba(15, 23, 42, .08);
+  --lq-text: #243248;
+}

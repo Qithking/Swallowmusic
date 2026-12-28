@@ -8,7 +8,7 @@
 
   const DEFAULTS = {
     settings: {
-      theme: 'dark',            // 跟随系统 / 浅铝·橙 / 暗金属·橙（R13 外观，🔴 C2 双皮肤）
+      theme: 'light',           /* v6.2（2026-12-28 13:52）：默认浅色白底（用户「背景默认就是白色」） */            // 跟随系统 / 浅铝·橙 / 暗金属·橙（R13 外观，🔴 C2 双皮肤）
       spectrum: 'on',           // 频谱：on / play（仅播放时）/ off（§3.3 外观）
       ledMode: 'elapsed',       // LED 主显：elapsed / remain / total / rotate（§4 LED）
       systemDark: true,         // 「跟随系统」时系统的主题（演示用可切）
@@ -32,7 +32,12 @@
       os: 'macos',
       page: 'player',           // player（三栏）| settings（就地覆盖工作区）
       setGroup: 'appearance',
-      libView: 'queue',         // queue（Default tab）| library（音乐库 tab）
+      libView: 'queue',         // queue（Default tab）| library（音乐库 tab）| fav（我的收藏 tab，草稿 #10）
+      /* v6 磁吸布局（R14 持久化）：groups＝组合划分（每组一个外框，首位区域的标题栏＝统一标题栏）
+         framePos / frameSize＝各外框位置与尺寸（独立窗口形态可拖动，03 表二 #10） */
+      dockGroups: [['now', 'list'], ['lyric']],
+      framePos: {},
+      frameSize: {},
       panelOpen: true,          // 列表面板显隐（CLOSE/»，§3.5 窄态）
       lyricOpen: true,          // 歌词秀独立副面板显隐（03 表二 #5 · 17:47 确认，R14 持久化）
       scale: 1,                 // 窗口档位 1 / 1.25 / 1.5（§3.5 宽度按档）
@@ -51,6 +56,8 @@
       followLyric: true
     },
     queue: ['t01', 't03', 't05', 't02', 't14', 't08', 't11'],
+    /* v6 草稿「我的收藏」tab ＝ 演示数据（心形点亮的歌，03 表二 #11 待确认口径） */
+    favs: ['t01', 't03', 't08', 't11', 't05', 't14', 't02'],
     play: {
       trackId: 't01',
       playing: false,
@@ -163,8 +170,13 @@
         play: { mode: state.play.mode, volume: state.play.volume, muted: state.play.muted, lastVol: state.play.lastVol },
         persist: { trackId: state.play.trackId, pos: state.play.pos, mode: state.play.mode, volume: state.play.volume },
         colorCache: state.colorCache,
+        favs: state.favs,
         windowSize: state.windowSize,
-        ui: { os: state.ui.os, page: state.ui.page, setGroup: state.ui.setGroup, libView: state.ui.libView, panelOpen: state.ui.panelOpen, lyricOpen: state.ui.lyricOpen, scale: state.ui.scale }
+        ui: {
+          os: state.ui.os, page: state.ui.page, setGroup: state.ui.setGroup, libView: state.ui.libView,
+          panelOpen: state.ui.panelOpen, lyricOpen: state.ui.lyricOpen, scale: state.ui.scale,
+          dockGroups: state.ui.dockGroups, framePos: state.ui.framePos, frameSize: state.ui.frameSize
+        }
       }));
     } catch (e) { /* file:// 下部分浏览器禁 storage，忽略即可 */ }
   }

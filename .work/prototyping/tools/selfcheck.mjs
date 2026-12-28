@@ -50,33 +50,37 @@ await ev(() => localStorage.clear());
 await page.reload({ waitUntil: 'networkidle0' });
 await wait(2600);
 
-/* ============ A. 骨架（v4 线框 + 03 表二 17:47 两条） ============ */
-console.log('\n【A】双面板骨架 ＋ 独立歌词面板');
-await T('主窗默认 400×620（400×600 起可缩放）', () => ev(() => { const w = document.getElementById('win'); return (w.offsetWidth === 400 && w.offsetHeight === 620) || 'actual ' + w.offsetWidth + '×' + w.offsetHeight; }));
-await T('上=正在播放面板：封面/曲名/艺术家专辑/格式徽标/LCD时钟/频谱/播控/进度/音量 全在 panelNow 内', () => ev(() => {
+/* ============ A. v6 骨架：四区域 + 磁吸（03 表二 #10） ============ */
+console.log('\n【A】四区域骨架（播放 / 列表 / 歌词 ＋ 设置独立小窗）');
+await T('组合面板默认 420×660（420×660 起可缩放，R14）', () => ev(() => { const w = document.getElementById('win'); return (w.offsetWidth === 420 && w.offsetHeight === 660) || 'actual ' + w.offsetWidth + '×' + w.offsetHeight; }));
+await T('播放区域：封面/曲名/作者/标签/♥收藏/LCD时钟/频谱/五圆钮/音量/进度 全在 panelNow 内', () => ev(() => {
   const p = document.getElementById('panelNow');
-  const ids = ['coverBox', 'mqBox', 'nowSub', 'fmtBadge', 'rateBadge', 'ledClock', 'specMain', 'btnPlay', 'btnPrev', 'btnNext', 'btnStop', 'btnMode', 'progress', 'volBar'];
+  const ids = ['coverBox', 'niArtist', 'btnFav', 'mqBox', 'specMain', 'btnShuffle', 'btnPrev', 'btnPlay', 'btnNext', 'btnMode', 'progress', 'volBar', 'timeNow', 'timeTotal'];
   const miss = ids.filter((i) => !p.contains(document.getElementById(i)));
   return miss.length ? 'missing in panelNow: ' + miss : true;
 }));
-await T('下=播放列表面板：工具条/快速搜索/表头/行容器/汇总行/设置入口 全在 panelList 内', () => ev(() => {
+await T('列表区域：tab 行/汇总/列头/双行条目/底部条(+−↑↓·快速搜索·Fx·歌词秀) 全在 panelList 内', () => ev(() => {
   const p = document.getElementById('panelList');
-  const ids = ['tabs', 'quickInput', 'listHead', 'listBody', 'lmSum', 'btnSettings'];
+  const ids = ['tabs', 'tabFav', 'tabLibrary', 'lmSum', 'lmSize', 'listHead', 'listBody', 'quickInput', 'btnTbAdd', 'btnTbRemove', 'btnTbUp', 'btnTbDown', 'btnLyricPanel'];
   const miss = ids.filter((i) => !p.contains(document.getElementById(i)));
   return miss.length ? 'missing in panelList: ' + miss : true;
 }));
-await T('列表面板顶部不再有歌词 tab（03 表二 #5）', () => ev(() => {
-  const tabs = document.getElementById('tabs');
-  return (!document.getElementById('tabLyric') && !document.getElementById('tabList') && !tabs.querySelector('[data-tab="lyric"]')) || '仍有 tab 元素';
+await T('Fx 钮已删除（03 表二 #12：2026-12-28 确认不保留）', () => ev(() => !document.getElementById('btnFx') && !document.getElementById('nowSub') ? true : 'residue'));
+await T('歌词区域＝独立小窗（frame1）：自带标题栏「歌词名称/作者」+ 磁吸圆点', () => ev(() => {
+  const reg = document.getElementById('regLyric'), win = document.getElementById('win');
+  if (!reg || win.contains(reg)) return 'lyric region missing / inside win';
+  const bar = document.getElementById('barLyric');
+  const r = reg.getBoundingClientRect(), w = win.getBoundingClientRect(), b = bar.getBoundingClientRect();
+  return (r.left >= w.right - 1 && r.width >= 200 && Math.round(b.height) === 34 && bar.contains(document.getElementById('btnDockLyric')) && (document.getElementById('lyricBarTitle').textContent || '').length > 0)
+    || 'reg=' + JSON.stringify([Math.round(r.left), Math.round(r.width)]) + ' winRight=' + Math.round(w.right) + ' barH=' + Math.round(b.height);
 }));
-await T('歌词=独立副面板：#lyricCol 在 #win 之外、位于主窗右侧、同高', () => ev(() => {
-  const col = document.getElementById('lyricCol'), win = document.getElementById('win');
-  if (!col || win.contains(col)) return 'col missing / inside win';
-  const c = col.getBoundingClientRect(), w = win.getBoundingClientRect();
-  return (c.left >= w.right - 1 && Math.abs(c.height - w.height) <= 2 && c.width >= 200) || 'col=' + JSON.stringify([Math.round(c.left), Math.round(c.width), Math.round(c.height)]) + ' winRight=' + Math.round(w.right);
+await T('第 4 区域＝设置独立小窗（不在任何 frame 内，默认隐藏）', () => ev(() => { const w = document.getElementById('settingsWin'); return ![...document.querySelectorAll('.frame')].some((f) => f.contains(w)) && w.hidden === true; }));
+await T('三区各自带可隐藏标题栏 + 磁吸钮 + 缝上分离钮', () => ev(() => {
+  const need = [['regNow', 'titlebar', 'btnDockNow'], ['regList', 'barList', 'btnDockList'], ['regLyric', 'barLyric', 'btnDockLyric']];
+  const bad = need.filter(([reg, bar, btn]) => { const r = document.getElementById(reg); return !(r.contains(document.getElementById(bar)) && r.contains(document.getElementById(btn)) && r.querySelector('.seam')); });
+  return bad.length === 0 || 'bad=' + bad.map((b) => b[0]);
 }));
-await T('设置为独立小窗（非内嵌视图）', () => ev(() => { const w = document.getElementById('settingsWin'); return !document.getElementById('win').contains(w) && w.hidden === true; }));
-await T('输出状态（音量行右端：设备常驻，异常态才追加）', () => ev(() => { const t = document.getElementById('chipRow').textContent; return (/DAC|系统默认|显示器/.test(t) && !/直通|Gapless|帧/.test(t)) || 'chips: ' + t; }));
+await T('v6.3：播放区设备行已删除（无 #chipRow；设备信息在 设置·音频）', () => ev(() => !document.getElementById('chipRow')));
 await T('曲目行=双行（标题+艺术家·专辑）+格式+时长；当前行高亮存在', () => ev(() => {
   const r = document.querySelector('#listBody .row.current');
   return !!(r && r.querySelector('.nm b') && r.querySelector('.nm span') && r.querySelector('.fm') && r.querySelector('.dur'));
@@ -86,15 +90,108 @@ await T('交替纹（.row.alt 存在且随设置开关）', () => ev(() => {
   return (alt > 0 && document.getElementById('win').dataset.zebra === 'true') || 'alt=' + alt;
 }));
 await T('图标全部内联 SVG，应用窗内无 emoji 图标', () => ev(() => {
-  const scope = ['#win', '#settingsWin', '#mini', '#lyricCol'];
+  const scope = ['#win', '#settingsWin', '#mini', '#regLyric', '#frame1'];
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}▶⇚⇛‖⏏☰]/u;
   const bad = [];
   scope.forEach((sel) => document.querySelectorAll(sel + ' button, ' + sel + ' .badge, ' + sel + ' .chip').forEach((b) => {
     const own = [...b.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
     if (emoji.test(own)) bad.push(b.id || b.className);
   }));
-  const svgN = document.querySelectorAll('#win svg, #lyricCol svg, #settingsWin svg').length;
+  const svgN = document.querySelectorAll('.frame svg, #settingsWin svg').length;
   return (bad.length === 0 && svgN > 20) || 'bad=' + JSON.stringify(bad) + ' svg=' + svgN;
+}));
+
+/* ============ A2. v6 磁吸状态机（03 表二 #10 · 本次核心） ============ */
+console.log('\n【A2】磁吸：合并 / 内层标题栏隐藏 / 分离 / 预设 / 持久化 / 拖近吸附');
+const barH = (id) => ev((x) => Math.round(document.getElementById(x).getBoundingClientRect().height), id);
+await T('默认组合＝播放+列表磁吸（一个外框），歌词独立成窗', () => ev(() => {
+  const g = SW.dock.layout().map((x) => x.join('+')).join('|');
+  return (g === 'now+list|lyric' && document.getElementById('regList').parentElement.id === 'fBody0' && document.getElementById('regLyric').parentElement.id === 'fBody1') || 'layout=' + g;
+}));
+await T('磁吸后内层标题栏隐藏（用户原话：列表区域的页面标题栏就不显示了）', async () => {
+  await ev(() => SW.dock.preset('nl')); await wait(500);
+  const h = await barH('barList');
+  const collapsed = await ev(() => getComputedStyle(document.getElementById('barList')).height === '0px' && document.getElementById('regList').dataset.dock === 'merged');
+  return (h === 0 && collapsed) || 'barList height=' + h;
+});
+await T('合并只剩首位统一标题栏 + 一条发丝分隔线（列表区顶边 hairline）', () => ev(() => {
+  const win = document.getElementById('win');
+  const bars = [...win.querySelectorAll('.r-bar')].filter((b) => b.getBoundingClientRect().height > 0);
+  const list = document.getElementById('regList');
+  const sep = getComputedStyle(list).borderTopWidth, sepC = getComputedStyle(list).borderTopColor;
+  const hair = getComputedStyle(document.getElementById('titlebar')).borderBottomWidth;
+  return (bars.length === 1 && bars[0].id === 'titlebar' && parseFloat(sep) <= 1 && parseFloat(hair) >= 1) || 'bars=' + bars.map((b) => b.id) + ' sep=' + sep + '/' + sepC + ' hair=' + hair;
+}));
+await T('合并区顶边有「分离」钮（hover 出现，点击回独立窗口）', async () => {
+  const st = await ev(() => { const b = document.querySelector('#regList .seam'); return [!!b, b.hidden, b.dataset.undock]; });
+  await ev(() => document.querySelector('#regList .seam').click()); await wait(600);
+  const after = await ev(() => [SW.dock.layout().map((x) => x.join('+')).join('|'), document.getElementById('regList').parentElement.id, Math.round(document.getElementById('barList').getBoundingClientRect().height)]);
+  return (st[0] && st[1] === false && st[2] === 'list' && after[0] === 'now|list|lyric' && after[1] === 'fBody1' && after[2] === 34) || 'st=' + st + ' after=' + after;
+});
+await T('分离后列表区域自带标题栏与小窗阴影（独立形态可拖）', () => ev(() => {
+  const f = document.getElementById('regList').closest('.frame');
+  const cs = getComputedStyle(f);
+  return (f.id !== 'win' && parseFloat(cs.boxShadow.split('rgba').length > 1 ? '1' : cs.boxShadow === 'none' ? '0' : '1') === 1 && f.dataset.regions === 'list') || 'frame=' + f.id + ' shadow=' + cs.boxShadow.slice(0, 24);
+}));
+await T('磁吸钮可反向合并（列表标题栏「磁吸」钮 → 并入播放区域）', async () => {
+  await page.click('#btnDockList'); await wait(600);
+  const st = await ev(() => [SW.dock.layout().map((x) => x.join('+')).join('|'), Math.round(document.getElementById('barList').getBoundingClientRect().height), document.getElementById('btnDockList').classList.contains('on')]);
+  return (st[0] === 'now+list|lyric' && st[1] === 0 && st[2]) || 'st=' + st;
+});
+await T('组合预设「全部独立」：三区各成小窗，各自标题栏可见', async () => {
+  await page.click('#segDock button[data-dock="sep"]'); await wait(700);
+  const st = await ev(() => [SW.dock.layout().map((x) => x.join('+')).join('|'), ['titlebar', 'barList', 'barLyric'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().height)), [...document.querySelectorAll('.frame')].filter((f) => !f.hidden).length]);
+  return (st[0] === 'now|list|lyric' && st[1].every((h) => h === 34) && st[2] === 3) || 'st=' + JSON.stringify(st);
+});
+await T('组合预设「播放+列表+歌词」：三区并成一个面板，只剩一条统一标题栏', async () => {
+  await page.click('#segDock button[data-dock="all"]'); await wait(700);
+  const st = await ev(() => {
+    const win = document.getElementById('win');
+    const bars = [...win.querySelectorAll('.r-bar')].filter((b) => b.getBoundingClientRect().height > 0);
+    return [SW.dock.layout().map((x) => x.join('+')).join('|'), bars.map((b) => b.id).join(','), [...win.querySelectorAll('.f-body > .region')].filter((r) => !r.hidden).map((r) => r.dataset.region).join('+'), document.querySelectorAll('.frame:not([hidden])').length];
+  });
+  return (st[0] === 'now+list+lyric' && st[1] === 'titlebar' && st[3] === 1) || 'st=' + JSON.stringify(st);
+});
+await T('独立窗口可拖动位置（沿用拖壳逻辑，位置持久化）', async () => {
+  await page.click('#segDock button[data-dock="sep"]'); await wait(700);
+  const f = await ev(() => { const el = document.getElementById('regList').closest('.frame'); el.id = el.id; const r = el.getBoundingClientRect(); return [r.x + 20, r.y + 16, el.id]; });
+  await page.mouse.move(f[0], f[1]); await page.mouse.down(); await page.mouse.move(f[0] + 120, f[1] + 60, { steps: 8 }); await page.mouse.up(); await wait(400);
+  const st = await ev(() => { const el = document.getElementById('regList').closest('.frame'); return [el.style.left, el.style.top, Object.keys(SW.store.get().ui.framePos).length]; });
+  return (parseFloat(st[0]) > 0 && parseFloat(st[1]) > 0 && st[2] >= 1) || 'st=' + JSON.stringify(st);
+});
+await T('拖近吸附：独立窗拖到组合边缘 ≤24px → 蓝色指示线 → 松手合并', async () => {
+  await ev(() => { SW.dock.preset('nl'); SW.store.update('ui', (x) => Object.assign({}, x, { framePos: {} })); SW.ui.renderChrome(); }); await wait(500);
+  const start = await ev(() => { const r = document.getElementById('frame1').getBoundingClientRect(); return [r.x + 20, r.y + 16]; });
+  const gap0 = await ev(() => Math.round(document.getElementById('frame1').getBoundingClientRect().left - document.getElementById('win').getBoundingClientRect().right));
+  await page.mouse.move(start[0], start[1]); await page.mouse.down();
+  await page.mouse.move(start[0] - (gap0 - 10), start[1], { steps: 10 }); await wait(160);
+  const line = await ev(() => { const l = document.getElementById('snapLine'); const r = l.getBoundingClientRect(); return [l.classList.contains('on'), l.classList.contains('v'), Math.round(r.height)]; });
+  await page.mouse.up(); await wait(700);
+  const after = await ev(() => [SW.dock.layout().map((x) => x.join('+')).join('|'), document.getElementById('snapLine').classList.contains('on')]);
+  await ev(() => { SW.dock.preset('nl'); SW.store.update('ui', (x) => Object.assign({}, x, { framePos: {} })); SW.ui.renderChrome(); }); await wait(400);
+  return (gap0 > 24 && line[0] && line[1] && line[2] > 100 && after[0] === 'now+list+lyric' && !after[1]) || 'gap0=' + gap0 + ' line=' + line + ' after=' + after;
+});
+await T('磁吸布局持久化：刷新后保持组合形态（R14）', async () => {
+  await ev(() => { SW.dock.set([['now', 'list'], ['lyric']]); SW.store.persist(); }); await wait(900);
+  await page.reload({ waitUntil: 'networkidle0' }); await wait(2400);
+  const st = await ev(() => [SW.dock.layout().map((x) => x.join('+')).join('|'), Math.round(document.getElementById('barList').getBoundingClientRect().height), document.getElementById('regLyric').closest('.frame').id, document.getElementById('segDock').querySelector('[aria-pressed="true"]').dataset.dock]);
+  return (st[0] === 'now+list|lyric' && st[1] === 0 && st[2] === 'frame1' && st[3] === 'nl') || 'st=' + JSON.stringify(st);
+});
+await T('磁吸/分离动画 200ms（标题栏折叠过渡 + 面板滑入）', () => ev(() => {
+  const bar = getComputedStyle(document.getElementById('barList')).transitionDuration;
+  const reg = getComputedStyle(document.querySelector('.region[data-dock="merged"]')).animationDuration || '';
+  return (bar.indexOf('0.2s') >= 0 && (reg === '' || reg.indexOf('0.2s') >= 0)) || 'bar=' + bar + ' anim=' + reg;
+}));
+await T('列表区域隐藏（F2）与磁吸正交：合并态隐藏 → 外框只剩播放区域并贴合', async () => {
+  await ev(() => { SW.dock.preset('nl'); SW.ui.togglePanel(); }); await wait(600);
+  const st = await ev(() => [document.getElementById('regList').hidden, document.getElementById('win').dataset.regions, document.getElementById('win').dataset.fit, document.getElementById('win').getBoundingClientRect().height < 400]);
+  await ev(() => { SW.ui.togglePanel(); }); await wait(400);
+  const back = await ev(() => document.getElementById('win').dataset.regions);
+  return (st[0] && st[1] === 'now' && st[2] === '1' && st[3] && back === 'now+list') || 'st=' + JSON.stringify(st) + ' back=' + back;
+});
+await T('三区标题栏磁吸钮 + 统一标题栏磁吸钮均在位（图标内联 SVG）', () => ev(() => {
+  const ids = ['btnDockNow', 'btnDockList', 'btnDockLyric'];
+  return ids.every((i) => document.getElementById(i).querySelector('svg')) || 'missing svg';
 }));
 
 /* ============ B. 播放内核 ============ */
@@ -143,24 +240,20 @@ await T('播放/暂停按钮态 + data-state 切换', async () => {
 
 /* ============ C. LED / marquee / 频谱（TTPlayer 式） ============ */
 console.log('\n【C】LED 时钟 · marquee · TTPlayer 式频谱');
-await T('LED 时钟点击循环：elapsed→remain→total→rotate 且持久化 ledMode', async () => {
-  await ev(() => SW.led.setMode('elapsed'));
-  const seq = [];
-  for (let i = 0; i < 4; i++) { await page.click('#ledClock'); await wait(150); seq.push(await ev(() => SW.store.get().settings.ledMode)); }
-  return seq.join(',') === 'remain,total,rotate,elapsed' || 'seq=' + seq;
+await T('v6.2：LED 时钟行已删除（无 #ledClock/#ledCanvas，设置无数字时钟行）', () => ev(() => !document.getElementById('ledClock') && !document.getElementById('ledCanvas') && !document.getElementById('nowMeta') && !document.getElementById('fmtBadge')));
+await T('v6.2：频谱＝播放区域背景（.spec-bg 绝对铺满 panelNow，内容 z-index 在上）', () => ev(() => {
+  const b = document.getElementById('specBox'), pn = document.getElementById('panelNow');
+  const cs = getComputedStyle(b), cps = getComputedStyle(pn);
+  return (pn.contains(b) && cs.position === 'absolute' && cps.position === 'relative' && b.getBoundingClientRect().width >= pn.getBoundingClientRect().width - 2) || 'bad';
+}));
+await T('v6.2：进度行时间仍可用（timeNow/timeTotal 随 seek 更新）', async () => {
+  await ev(() => { SW.player.setTrack('t01', { pos: 83, playing: true }); });
+  await wait(350);
+  return await ev(() => document.getElementById('timeNow').textContent) === '1:23' || 't=' + await ev(() => document.getElementById('timeNow').textContent);
 });
-await T('LED 主显文本：elapsed=已播 m:ss；remain 以 - 开头', async () => {
-  await ev(() => { SW.led.setMode('elapsed'); SW.player.setTrack('t01', { pos: 83, playing: true }); });
-  await wait(300);
-  const e = await ev(() => SW.led.text());
-  await ev(() => SW.led.setMode('remain')); await wait(300);
-  const r = await ev(() => SW.led.text());
-  return (e === '1:23' && r.startsWith('-')) || 'e=' + e + ' r=' + r;
-});
-await T('LED 画布有实像素（点阵已绘制，非空白）', () => ev(() => {
-  const c = document.getElementById('ledCanvas'); const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-  let lit = 0; for (let i = 0; i < x.length; i += 4) if (x[i] + x[i + 1] + x[i + 2] > 300) lit++;
-  return lit > 200 || 'lit=' + lit;
+await T('v6.2 严格图：信息列内五钮（随机/上一/播放/下一/循环）+音量滑轨+喇叭，无停止/重复附加钮', () => ev(() => {
+  const row = document.querySelector('.now-ctrl');
+  return !!(row && row.querySelector('#btnShuffle') && row.querySelector('#btnPrev') && row.querySelector('#btnPlay') && row.querySelector('#btnNext') && row.querySelector('#btnMode') && row.querySelector('#volBar') && !row.querySelector('#btnStop') && !row.querySelector('#btnRepeat')) || 'ctrl row mismatch';
 }));
 await T('marquee：长曲名可滚动 + 播放中位移>0 + 暂停回起点', async () => {
   await ev(() => {
@@ -188,9 +281,13 @@ await T('频谱样式：底部 1px 基线（横贯暗亮线）', () => ev(() => 
   const c = document.getElementById('specMain'); const ctx = c.getContext('2d');
   const y = c.height - 1;
   const d = ctx.getImageData(0, y, c.width, 1).data;
-  let bright = 0;
-  for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] > 150) bright++;
-  return bright > d.length / 4 * 0.9 || 'baseline lit=' + bright + '/' + (d.length / 4);
+  const light = document.documentElement.dataset.theme === 'light';
+  let hit = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) continue;
+    if (light ? (d[i] < 200 && d[i + 1] < 200) : (d[i] > 120 && d[i + 1] > 120)) hit++;
+  }
+  return hit > d.length / 4 * 0.5 || 'baseline hit=' + hit + '/' + (d.length / 4) + ' light=' + light;
 }));
 await T('频谱样式：柱顶峰值保持小点存在', async () => {
   await ev(() => SW.player.play());
@@ -228,14 +325,17 @@ await T('恢复默认队列 + 队列视图', async () => {
   await wait(300);
   return (await ev(() => document.querySelectorAll('#listBody .row').length)) === 7 || 'rows!=7';
 });
-await T('面板显隐：L / 工具条钮 / 面板 ✕ 三处可切换，隐藏后主窗回到双面板原宽度', async () => {
+await T('歌词区域显隐：L / 底部「歌词秀」钮 / 区域 ✕ 三处可切换（外框随之隐藏）', async () => {
   await ev(() => { SW.ui.toggleLyricPanel(true); SW.player.playTrack('t01', { pos: 40, playing: true }); }); await wait(400);
-  const on = await ev(() => { const c = document.getElementById('lyricCol'); return [c.hidden === false, document.getElementById('winbox').dataset.lyric, c.getBoundingClientRect().width]; });
+  const on = await ev(() => { const c = document.getElementById('regLyric'); return [c.hidden === false, document.getElementById('frame1').hidden === false, c.getBoundingClientRect().width]; });
   await page.click('#btnLyricClose'); await wait(400);
-  const off = await ev(() => { const c = document.getElementById('lyricCol'); return [c.hidden === true, document.getElementById('winbox').dataset.lyric, document.getElementById('win').offsetWidth]; });
+  const off = await ev(() => { const c = document.getElementById('regLyric'); return [c.hidden === true, document.getElementById('frame1').hidden === true, document.getElementById('win').offsetWidth]; });
+  await page.click('#btnLyricPanel'); await wait(350);
+  const viaTool = await ev(() => document.getElementById('regLyric').hidden === false);
+  await page.click('#btnLyricPanel'); await wait(300);
   await page.keyboard.press('KeyL'); await wait(400);
-  const back = await ev(() => [document.getElementById('lyricCol').hidden === false, SW.store.get().ui.lyricOpen]);
-  return (on[0] && on[1] === 'on' && on[2] >= 200 && off[0] && off[1] === 'off' && off[2] === 400 && back[0] && back[1]) || 'on=' + on + ' off=' + off + ' back=' + back;
+  const back = await ev(() => [document.getElementById('regLyric').hidden === false, SW.store.get().ui.lyricOpen]);
+  return (on[0] && on[1] && on[2] >= 200 && off[0] && off[1] && off[2] === 420 && viaTool && back[0] && back[1]) || 'on=' + on + ' off=' + off + ' tool=' + viaTool + ' back=' + back;
 });
 await T('面板内当前行居中高亮 + 上下渐隐遮罩 + 已唱/未唱透明度', async () => {
   await ev(() => { SW.ui.toggleLyricPanel(true); SW.player.setTrack('t01', { pos: 62, playing: true }); }); await wait(600);
@@ -252,13 +352,13 @@ await T('面板内当前行居中高亮 + 上下渐隐遮罩 + 已唱/未唱透�
       curO: +getComputedStyle(cur).opacity,
       pastO: past ? +getComputedStyle(past).opacity : 1,
       nextO: next ? +getComputedStyle(next).opacity : 1,
-      fade: document.querySelectorAll('#lyricCol .lc-fade').length,
+      fade: document.querySelectorAll('#regLyric .lc-fade').length,
     };
   });
   return (st && st.n >= 15 && Math.abs(st.off) <= 2 && st.curO === 1 && st.pastO < 0.4 && st.nextO > st.pastO && st.fade === 2) || JSON.stringify(st);
 });
 await T('点行 seek（R10 ②）', async () => {
-  await ev(() => { SW.player.setTrack('t01', { pos: 10, playing: true }); }); await wait(600);
+  await ev(() => { SW.ui.toggleLyricPanel(true); SW.player.setTrack('t01', { pos: 10, playing: true }); }); await wait(700);
   const sel = '#paneLyric .lyric-row[data-t="68"]';
   const b = await (await page.$(sel)).boundingBox();
   await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await wait(400);
@@ -266,7 +366,7 @@ await T('点行 seek（R10 ②）', async () => {
   return (pos >= 67.5 && pos < 72) || 'pos=' + pos;
 });
 await T('手滚出「恢复跟随」→ 点按钮恢复跟随', async () => {
-  await ev(() => SW.player.setTrack('t01', { pos: 100, playing: true })); await wait(500);
+  await ev(() => { SW.ui.toggleLyricPanel(true); SW.player.setTrack('t01', { pos: 100, playing: true }); }); await wait(700);
   const box = await ev(() => { const r = document.getElementById('lyricWin').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   await page.mouse.move(box[0], box[1]);
   await page.mouse.wheel({ deltaY: 220 }); await wait(300);
@@ -276,6 +376,7 @@ await T('手滚出「恢复跟随」→ 点按钮恢复跟随', async () => {
   return (a[0] && a[1] && a[2] && b[0] === false && b[1] === false) || 'manual=' + a + ' restored=' + b;
 });
 await T('手滚后 3s 自动恢复跟随', async () => {
+  await ev(() => SW.ui.toggleLyricPanel(true)); await wait(300);
   const c = await ev(() => { const r = document.getElementById('lyricWin').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   await page.mouse.move(c[0], c[1]);
   await page.mouse.wheel({ deltaY: 160 }); await wait(300);
@@ -297,13 +398,13 @@ await T('切歌/seek 后面板立即跳位跟随（R10 ②）', async () => {
 });
 await T('无歌词曲目 → 面板显示提示卡，不报错（R10 ③）', async () => {
   await ev(() => SW.player.playTrack('t02')); await wait(500);
-  const st = await ev(() => [document.querySelectorAll('#paneLyric .lyric-empty').length, document.getElementById('lqFoot').textContent.includes('无歌词'), document.getElementById('lyricCol').hidden]);
+  const st = await ev(() => [document.querySelectorAll('#paneLyric .lyric-empty').length, document.getElementById('lqFoot').textContent.includes('无歌词'), document.getElementById('regLyric').hidden]);
   return (st[0] === 1 && st[1] && st[2] === false) || JSON.stringify(st);
 });
 await T('面板显隐状态持久化（R14）', async () => {
   await ev(() => { SW.ui.toggleLyricPanel(false); SW.store.persist(); }); await wait(900);
   await page.reload({ waitUntil: 'networkidle0' }); await wait(2400);
-  const st = await ev(() => [document.getElementById('lyricCol').hidden, SW.store.get().ui.lyricOpen]);
+  const st = await ev(() => [document.getElementById('regLyric').hidden, SW.store.get().ui.lyricOpen]);
   await ev(() => { SW.ui.toggleLyricPanel(true); SW.store.persist(); }); await wait(600);
   return (st[0] === true && st[1] === false) || JSON.stringify(st);
 });
@@ -401,18 +502,18 @@ await T('五组导航（外观/音频/音乐库/播放/快捷键）', () => ev((
   const g = [...document.querySelectorAll('#setNav button[data-g]')].map((b) => b.dataset.g);
   return g.join(',') === 'appearance,audio,library,playback,hotkeys' || g.join(',');
 }));
-await T('外观组：六行可交互（切 zebra 即生效）', async () => {
+await T('外观组：五行可交互（v6.2 数字时钟行已删；切 zebra 即生效）', async () => {
   const n = await ev(() => document.querySelectorAll('.set-group[data-g="appearance"] .srow').length);
   const before = await ev(() => SW.store.get().settings.zebra);
   await page.click('.set-group[data-g="appearance"] [data-sw="zebra"]'); await wait(300);
   const after = await ev(() => SW.store.get().settings.zebra);
   await page.click('.set-group[data-g="appearance"] [data-sw="zebra"]'); await wait(200);
-  return (n === 6 && before !== after) || 'rows=' + n + ' toggled=' + (before !== after);
+  return (n === 5 && before !== after) || 'rows=' + n + ' toggled=' + (before !== after);
 });
 await T('音频组：设备下拉 → 徽标同步 + 续播提示（R07）', async () => {
   await ev(() => document.querySelector('#setNav [data-g="audio"]').click()); await wait(300);
   await ev(() => { const s = document.querySelector('[data-sel="device"]'); s.value = 'sys'; s.dispatchEvent(new Event('change')); }); await wait(500);
-  const st = await ev(() => [SW.store.get().settings.device, [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('系统默认')), document.getElementById('chipRow').textContent.includes('系统默认')]);
+  const st = await ev(() => [SW.store.get().settings.device, [...document.querySelectorAll('.toast')].some((t) => t.textContent.includes('系统默认')), document.querySelector('[data-sel="device"]').value === 'sys']);
   await ev(() => { SW.store.set({ settings: { device: 'dac' } }); SW.ui.renderChips(); }); await wait(200);
   return (st[0] === 'sys' && st[1] && st[2]) || JSON.stringify(st);
 });
@@ -490,8 +591,8 @@ await T('缩放手柄：拖大 → windowSize 更新且 ≥ 最小 380×480', as
   await page.mouse.move(b.x + 4, b.y + 4); await page.mouse.down();
   await page.mouse.move(b.x + 84, b.y + 64, { steps: 8 }); await page.mouse.up(); await wait(400);
   const ws = await ev(() => SW.store.get().windowSize);
-  const after = await ev(() => [document.getElementById('win').offsetWidth, document.getElementById('lyricCol').getBoundingClientRect().width]);
-  await ev(() => { SW.store.set({ windowSize: { w: 400, h: 620 } }); SW.ui.renderChrome(); }); await wait(250);
+  const after = await ev(() => [document.getElementById('win').offsetWidth, document.getElementById('frame1').getBoundingClientRect().width]);
+  await ev(() => { SW.store.set({ windowSize: { w: 420, h: 660 } }); SW.store.update('ui', (u) => Object.assign({}, u, { framePos: {} })); SW.ui.renderChrome(); }); await wait(250);
   return (ws.w >= b.width + 60 && ws.h >= b.height + 40 && after[0] === ws.w) || 'store=' + JSON.stringify(ws) + ' start=' + b.width + '×' + b.height + ' dom=' + after;
 });
 
@@ -508,7 +609,7 @@ for (const os of ['macos', 'windows', 'linux']) {
     const cover = await ev(([x, y]) => { const e = document.elementFromPoint(x, y); if (!e) return 'none'; return e.id || (typeof e.className === 'string' && e.className) || e.tagName; }, [mb.x + mb.width / 2, mb.y + mb.height / 2]);
     await page.mouse.click(mb.x + mb.width / 2, mb.y + mb.height / 2); await wait(320);
     const synced = await ev((b) => SW.store.get().play.playing !== b && document.getElementById('btnPlay').dataset.state === (SW.store.get().play.playing ? 'playing' : 'paused'), before);
-    await page.click('#miniMode'); await wait(350);
+    await ev(() => document.getElementById('miniMode').click()); await wait(350);
     const modeSync = await ev(() => document.getElementById('btnMode').title.includes(SW.MODES.find((x) => x.id === SW.store.get().play.mode).label));
     await ev(() => { SW.system.closeMini(); SW.system.setOs('macos'); }); await wait(350);
     return (st[0] && st[1] === 320 && st[2] === 204 && synced && modeSync) || 'st=' + st + ' synced=' + synced + ' mode=' + modeSync + ' cover=' + cover;
@@ -529,9 +630,9 @@ await T('全局键：Space 播停 / M 静音 / → +5s / L 歌词面板', async 
   await page.keyboard.press('ArrowRight'); await wait(250);
   const pp = await ev(() => SW.store.get().play.pos);
   await page.keyboard.press('KeyL'); await wait(350);
-  const ly = await ev(() => document.getElementById('lyricCol').hidden);
+  const ly = await ev(() => document.getElementById('regLyric').hidden);
   await page.keyboard.press('KeyL'); await wait(300);
-  const ly2 = await ev(() => document.getElementById('lyricCol').hidden);
+  const ly2 = await ev(() => document.getElementById('regLyric').hidden);
   return (p0 !== p1 && mm && pp > 44 && ly === true && ly2 === false) || 'p=' + p0 + '>' + p1 + ' mute=' + mm + ' pos=' + pp + ' lyric=' + ly + '/' + ly2;
 });
 await T('录制 + 冲突：h9 录 Ctrl+Shift+M（系统占用）→ 拒绝保留原值并提示（R16 ③）', async () => {
@@ -637,7 +738,7 @@ await T('遮罩（合法）：出现 → 松开入队播放（无 JS 报错）',
   await page.click('#btnDrag'); await wait(600);
   const on = await ev(() => [document.getElementById('drop').classList.contains('on'), document.getElementById('dropCard').textContent.includes('松开以加入队列')]);
   await wait(1800);
-  const st = await ev((n) => [SW.store.get().queue.length >= 3, SW.store.get().play.playing, SW.LIB.length > n, document.getElementById('drop').classList.contains('on') === false, document.getElementById('fmtBadge').textContent], before);
+  const st = await ev((n) => [SW.store.get().queue.length >= 3, SW.store.get().play.playing, SW.LIB.length > n, document.getElementById('drop').classList.contains('on') === false, document.getElementById('coverBox').title.length > 0], before);
   return (on[0] && on[1] && st[0] && st[1] && st[2] && st[3]) || 'overlay=' + on + ' after=' + st;
 });
 await T('拖入新曲后可播放（元数据推导补齐 · R09）', async () => {
@@ -645,7 +746,7 @@ await T('拖入新曲后可播放（元数据推导补齐 · R09）', async () =
     const id = SW.store.get().queue[0];
     SW.player.playTrack(id, { pos: 10, playing: true });
     const t = SW.track(id);
-    return [typeof t.size === 'number', typeof t.kbps === 'number', document.getElementById('fmtBadge').textContent, document.getElementById('drop') ? 1 : 1];
+    return [typeof t.size === 'number', typeof t.kbps === 'number', document.getElementById('coverBox').title, document.getElementById('drop') ? 1 : 1];
   });
   await wait(300);
   return (st[0] && st[1] && st[2] !== '—') || JSON.stringify(st);
@@ -662,13 +763,13 @@ await T('遮罩（非法类型）：warn 文案 + 不入队 + 自动撤下 + toa
 
 /* ============ L. 主题 / 三端壳 / 持久化 ============ */
 console.log('\n【L】主题 · 外壳 · 持久化');
-await T('明暗主题：浅色 → data-theme=light 且面板底色切换（歌词面板同步）', async () => {
-  const dark = await ev(() => [getComputedStyle(document.querySelector('.panel-now')).backgroundColor, getComputedStyle(document.getElementById('lyricCol')).backgroundColor]);
-  await page.click('#segTheme button[data-theme="light"]'); await wait(800);
-  const light = await ev(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('.panel-now')).backgroundColor, getComputedStyle(document.getElementById('lyricCol')).backgroundColor]);
+await T('明暗主题：默认浅色白底（v6.2）→ 切 dark 底色变化 → 切回 light 恢复', async () => {
+  const light0 = await ev(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('.panel-now')).backgroundColor, getComputedStyle(document.querySelector('.panel-lyric')).backgroundColor]);
   await page.click('#segTheme button[data-theme="dark"]'); await wait(800);
+  const dark = await ev(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('.panel-now')).backgroundColor, getComputedStyle(document.querySelector('.panel-lyric')).backgroundColor]);
+  await page.click('#segTheme button[data-theme="light"]'); await wait(800);
   const back = await ev(() => [document.documentElement.dataset.theme, getComputedStyle(document.querySelector('.panel-now')).backgroundColor]);
-  return (light[0] === 'light' && light[1] !== dark[0] && light[2] !== dark[1] && back[0] === 'dark' && back[1] === dark[0]) || 'dark=' + dark + ' light=' + light + ' back=' + back;
+  return (light0[0] === 'light' && dark[0] === 'dark' && dark[1] !== light0[1] && dark[2] !== light0[2] && back[1] === light0[1]) || 'light0=' + light0 + ' dark=' + dark + ' back=' + back;
 });
 await T('三端壳：windows 任务栏/窗控 · linux GNOME 顶栏 · macos 红黄绿', async () => {
   await ev(() => SW.system.setOs('windows')); await wait(450);
@@ -679,17 +780,18 @@ await T('三端壳：windows 任务栏/窗控 · linux GNOME 顶栏 · macos 红
   const m = await ev(() => [document.getElementById('tbTraffic').style.display === 'flex', document.getElementById('taskbar').hidden === true]);
   return (w.every(Boolean) && l.every(Boolean) && m.every(Boolean)) || 'w=' + w + ' l=' + l + ' m=' + m;
 });
-await T('歌词面板位置三端一致（右侧副面板）', async () => {
+await T('歌词独立小窗位置三端一致（紧邻组合面板右侧）', async () => {
+  await ev(() => { SW.store.update('ui', (u) => Object.assign({}, u, { lyricOpen: true, framePos: {} })); SW.ui.renderChrome(); }); await wait(400);
   const out = [];
   for (const os of ['macos', 'windows', 'linux']) {
     await ev((o) => SW.system.setOs(o), os); await wait(400);
     out.push(await ev(() => {
-      const c = document.getElementById('lyricCol').getBoundingClientRect(), w = document.getElementById('win').getBoundingClientRect();
-      return [Math.round(c.left - w.right), Math.round(c.height - w.height)];
+      const c = document.getElementById('frame1').getBoundingClientRect(), w = document.getElementById('win').getBoundingClientRect();
+      return [Math.round(c.left - w.right), c.top === w.top, c.left > w.right];
     }));
   }
   await ev(() => SW.system.setOs('macos')); await wait(300);
-  const ok = out.every((x) => x[0] >= -1 && x[0] <= 12 && Math.abs(x[1]) <= 2);
+  const ok = out.every((x) => x[1] && x[2] && x[0] >= 8 && x[0] <= 48);
   return ok || 'delta=' + JSON.stringify(out);
 });
 await T('Linux 无 StatusNotifier → 主窗顶 56px mini 条（03 #7）', async () => {

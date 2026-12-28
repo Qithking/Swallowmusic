@@ -120,6 +120,11 @@
       '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/><path d="m13 15 3-3-3-3"/>',
     'panel-bottom':
       '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>',
+    'panel-bottom-close':
+      '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m8 18 3-3 3 3"/><path d="m11 21 3-3-3-3"/>',
+    'magnet-off':
+      '<path d="m6 15-4-4 6.74-6.74A7.8 7.8 0 0 1 16.24 3.1a7.8 7.8 0 0 1 4.66 12.99L17.75 19.5l-4-4"/><path d="m5 8 4 4"/><path d="M2 2 22 22"/>',
+    library: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
     'panel-top':
       '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/>',
     settings:
@@ -132,7 +137,18 @@
     menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
     mic:
       '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/>',
-    'align-left': '<path d="M21 6H3"/><path d="M15 12H3"/><path d="M17 18H3"/>',
+    'align-left': '<path d="M21 6H3" /><path d="M15 12H3" /><path d="M17 18H3" />',
+    /* v6 四区域 + 磁吸（草稿：右上心形收藏钮；标题栏磁吸钮 / 磁吸状态圆点） */
+    heart:
+      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.51 4.04 3 5.5l7 7Z"/>',
+    magnet:
+      '<path d="m6 15-4-4 6.74-6.74A7.8 7.8 0 0 1 16.24 3.1a7.8 7.8 0 0 1 4.66 12.99L17.75 19.5l-4-4"/><path d="m5 8 4 4"/><path d="m12 15 4 4"/>',
+    link:
+      '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    unlink:
+      '<path d="m18.84 12.25 1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="m5.17 11.75-1.72 1.71a5 5 0 0 0 7.07 7.07l1.71-1.72"/><path d="M2 2l20 20"/>',
+    'circle-dot': '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>',
+    'scan': '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>',
   };
   const FILLED = { play: 1, pause: 1, 'volume-2': 0, disc: 0 };
 

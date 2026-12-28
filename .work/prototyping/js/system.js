@@ -41,7 +41,8 @@
     const stage = document.getElementById('stage');
     stage.dataset.os = os;
     const win = document.getElementById('win');
-    win.dataset.os = os;
+    document.querySelectorAll('.frame').forEach((f) => { f.dataset.os = os; });
+    if (win) win.dataset.os = os;
     renderSysbar(os);
     document.getElementById('taskbar').hidden = os !== 'windows';
     /* 窗口壳差异（DESIGN §3.1 表）：mac 12px 连续圆角 + 透明标题栏；Win 8px + 46×32 按钮；Linux GTK symbolic 40px 圆底 */
@@ -54,11 +55,10 @@
     SW.ui.renderAll();
   };
 
-  /* ---------------- 窗口显示 / 隐藏（R11） ---------------- */
+  /* ---------------- 窗口显示 / 隐藏（R11；v6＝磁吸层内全部 frame） ---------------- */
   Y.setVisible = function (v) {
     store.set({ ui: { windowVisible: v } });
-    const win = document.getElementById('win');
-    win.hidden = !v;
+    if (SW.dock) SW.dock.setWindowsVisible(v); else document.getElementById('win').hidden = !v;
     document.getElementById('stageNote').classList.toggle('on', !v);
     document.getElementById('quitNote').classList.remove('on');
     /* R11 ②：隐藏主窗后停止主界面渲染（此处停 250ms tick 的界面刷新，播放内核继续） */
@@ -110,7 +110,7 @@
     SW.spec.stop(); SW.led.stop(); SW.marquee.stop();
     store.set({ quit: true });
     SW.menu.close();
-    document.getElementById('win').hidden = true;
+    if (SW.dock) SW.dock.setWindowsVisible(false); else document.getElementById('win').hidden = true;
     document.getElementById('stageNote').classList.remove('on');
     document.getElementById('quitNote').classList.add('on');
     document.getElementById('quitIcon').innerHTML = SW.icon('power', { size: 30 });

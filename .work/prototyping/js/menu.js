@@ -13,8 +13,9 @@
     el.classList.add('menu');
     el.innerHTML = items.map(renderItem).join('');
     el.style.left = '0px'; el.style.top = '0px';
-    /* 主窗隐藏时（托盘/mini 演示态），菜单挂到舞台坐标系 */
-    const root = opts.root ? document.getElementById(opts.root) : document.getElementById('win');
+    /* v6：默认挂在磁吸层（dockLayer）坐标系 —— 区域可独立成窗，菜单跟手；
+       主窗隐藏时（托盘/mini 演示态）同样有效 */
+    const root = document.getElementById(opts.root || 'dockLayer') || document.getElementById('win');
     if (el.parentElement !== root) root.appendChild(el);
     el.classList.add('on');
     el.setAttribute('aria-expanded', 'true');
@@ -71,7 +72,7 @@
   function closeSub() { if (subEl) { subEl.remove(); subEl = null; } }
 
   function place(el, anchor, opts) {
-    const root = (el.parentElement) || document.getElementById('win');
+    const root = (el.parentElement) || document.getElementById('dockLayer') || document.getElementById('win');
     const wr = root.getBoundingClientRect();
     if (opts.pos) { el.style.left = opts.pos.x + 'px'; el.style.top = opts.pos.y + 'px'; return; }
     if (!anchor) { el.style.left = '12px'; el.style.top = '52px'; return; }

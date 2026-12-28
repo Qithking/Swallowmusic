@@ -33,7 +33,7 @@
     U.renderFieldInfo();
   };
 
-  /* ============================ 窗口壳 / 面板态 ============================ */
+  /* ============================ 窗口壳 / 区域态（v6 四区域 + 磁吸） ============================ */
   U.renderChrome = function () {
     const s = store.get();
     const root = document.documentElement;
@@ -42,22 +42,24 @@
     root.dataset.motion = s.settings.motion ? 'on' : 'off';
     const win = $('win');
     if (!win) return;
-    win.dataset.os = s.ui.os;
-    win.dataset.panel = s.ui.panelOpen === false ? 'off' : 'on';
-    win.dataset.playing = String(!!s.play.playing);
-    win.dataset.unfocused = String(!s.ui.focused);
-    win.dataset.zebra = String(!!s.settings.zebra);
-    win.dataset.spec = s.settings.spectrum || 'on';
+    /* 状态位落在每个 frame 上（区域可能被搬到 frame1/frame2，样式选择器保持 v5 口径） */
+    const flags = {
+      os: s.ui.os, panel: s.ui.panelOpen === false ? 'off' : 'on', playing: String(!!s.play.playing),
+      unfocused: String(!s.ui.focused), zebra: String(!!s.settings.zebra), spec: s.settings.spectrum || 'on'
+    };
     const empty = isEmpty();
-    win.dataset.empty = String(empty);
+    flags.empty = String(empty);
+    document.querySelectorAll('.frame').forEach((f) => Object.keys(flags).forEach((k) => { f.dataset[k] = flags[k]; }));
+    root.dataset.panel = flags.panel;
+    root.dataset.playing = flags.playing;
+    root.dataset.spec = flags.spec;
+    root.dataset.empty = flags.empty;
+    root.dataset.zebra = flags.zebra;
+    root.dataset.unfocused = flags.unfocused;
+    if (!SW.dock) return;
+    SW.dock.apply();                           /* 区域搬运 + 标题栏折叠 + 外框尺寸位置（磁吸渲染） */
 
-    /* 窗口尺寸（AIMP 竖长比例，420×660 起可缩放，R14 恢复）；收起列表面板时贴合正在播放面板 */
-    const ws = s.windowSize || { w: 420, h: 660 };
-    const collapsed = s.ui.panelOpen === false;
-    win.style.width = ws.w + 'px';
-    win.style.height = collapsed ? 'auto' : ws.h + 'px';
-
-    /* 标题栏（R02 ④⑤：无边框，标题即拖动区） */
+    /* 统一标题栏（= 组合首位区域的标题栏；播放区域永远是首位） */
     $('tbLogo').innerHTML = SW.icon('disc', { size: 12 });
     $('tlMin').innerHTML = SW.icon('minus', { size: 9, strokeWidth: 2.6 });
     $('tlZoom').innerHTML = SW.icon('plus', { size: 8, strokeWidth: 2.6 });
@@ -65,8 +67,7 @@
     $('btnWinMin').innerHTML = SW.icon('minus', { size: 12 });
     $('btnWinZoom').innerHTML = SW.icon('maximize', { size: 11 });
     $('btnWinClose').innerHTML = SW.icon('x', { size: 12 });
-    $('btnPanelToggle').innerHTML = SW.icon(s.ui.panelOpen === false ? 'chevrons-right' : 'chevron-down', { size: 12 });
-    $('btnPanelToggle').title = s.ui.panelOpen === false ? '恢复列表面板（F2）' : '收起列表面板（F2）';
+    $('btnMenuMain').innerHTML = SW.icon('menu', { size: 12 });
     $('tbTraffic').style.display = s.ui.os === 'macos' ? 'flex' : 'none';
     $('tbActions').style.display = s.ui.os === 'macos' ? 'none' : 'flex';
     U.renderToolbar();                       /* 标题栏 / 工具条的歌词面板钮态随状态同步 */
@@ -92,6 +93,7 @@
 
   function isEmpty() {
     const s = store.get();
+    if (s.ui.libView === 'fav') return !(s.favs || []).length;
     return s.ui.libView === 'queue' ? !s.queue.length : !SW.LIB.filter((t) => !t.hidden && !s.settings.noFolder).length;
   }
 
@@ -110,22 +112,32 @@
   U.renderStatus = function () {
     const s = store.get();
     const t = SW.player.current();
+    /* v6.1 草稿口径：主行大字＝歌曲名称（marquee），作者/专辑在副行 niArtist */
     const label = t
-      ? esc((t.artist ? t.artist + ' - ' : '') + (t.title || t.file))
+      ? esc(t.title || t.file)
       : (s.queue.length ? '队列 ' + s.queue.length + ' 首 · 未播放' : '未在播放');
     SW.marquee.set(label);
-    $('nowSub').innerHTML = t
-      ? esc(t.album || '未分类') + (t.year ? ' (' + t.year + ')' : '')
+    /* v6.1（2026-12-28 13:30 草稿口径）：nowSub 独立副行取消，专辑信息并入 niArtist */
+    /* 草稿主行：歌曲名称 / 作者信息 + 标签 ＋ 右上心形收藏钮 */
+    const nt = $('niTitle'), na = $('niArtist'), fav = $('btnFav');
+    if (nt) { nt.textContent = t ? (t.title || t.file) : '未在播放'; nt.title = nt.textContent; }
+    if (na) na.innerHTML = t
+      ? esc(t.artist || '未知艺术家') + '<em> · ' + esc(t.album || '未分类') + (t.year ? ' · ' + t.year : '') + '</em>'
       : '—';
-    const meta = $('nowMeta');
-    meta.hidden = !t;
-    if (!t) return;
-    /* 元数据合并为一条纯文本（rev.6：取消码率小屏与带框徽标，R08 ① / R06 ①） */
-    $('fmtBadge').textContent = t.fmt;
-    $('fmtBadge').className = 'm-fmt' + (isLossless(t) ? ' hi' : '');
-    $('rateBadge').textContent = khz(t.sr) + 'k/' + t.bits;
-    $('roSize').textContent = Number(t.size || 0).toFixed(2) + ' MB';
-    meta.title = '格式 ' + t.fmt + ' · ' + t.kbps + ' kbps · ' + SW.rateLabel(t) + ' · ' + t.size.toFixed(2) + ' MB（R08 ① / R06 ①）';
+    if (fav) {
+      const on = !!t && U.isFav(t.id);
+      fav.innerHTML = SW.icon('heart', { size: 16 });
+      fav.classList.toggle('on', on);
+      fav.dataset.id = t ? t.id : '';
+      fav.title = (on ? '取消收藏' : '收藏') + '（我的收藏 · 演示数据，03 表二 #11）';
+      fav.setAttribute('aria-pressed', String(on));
+    }
+    /* v6.2（2026-12-28 13:44）：nowMeta 元数据行删除，该位置并入控制钮行；
+       格式/采样/体积信息移至封面悬停 title（R08 ① 信息由来保留，展示降级为 tooltip） */
+    const cover = $('coverBox');
+    if (cover) cover.title = t
+      ? t.fmt + ' · ' + t.kbps + ' kbps · ' + khz(t.sr) + 'k/' + t.bits + ' · ' + Number(t.size || 0).toFixed(2) + ' MB'
+      : '';
   };
 
   /* 封面（取色来源；切换淡入 420ms） */
@@ -168,12 +180,7 @@
     p.title = (s.play.playing ? '暂停' : '播放') + '（空格 / 媒体键）';
     $('btnPrev').innerHTML = SW.icon('skip-back', { size: 14 });
     $('btnNext').innerHTML = SW.icon('skip-forward', { size: 14 });
-    $('btnStop').innerHTML = SW.icon('stop', { size: 11, fill: true });
-    $('btnMenuMain').textContent = '菜单';
-    const open = s.ui.panelOpen !== false;
-    $('btnPanelClose').textContent = open ? '收起' : '展开';
-    $('btnPanelClose').title = open ? '收起列表面板（AIMP CLOSE）' : '展开列表面板（AIMP CLOSE）';
-    $('btnPanelClose').classList.toggle('on', !open);
+    const bs = $('btnStop'); if (bs) bs.innerHTML = SW.icon('stop', { size: 11, fill: true }); /* v6.2 严格图：停止钮移出主行（右键/快捷键仍可用） */
     $('quickIcon').innerHTML = SW.icon('search', { size: 13 });
     $('quickClear').innerHTML = SW.icon('x', { size: 11 });
     $('btnSettings').innerHTML = SW.icon('settings', { size: 12 });
@@ -189,23 +196,21 @@
     $('btnTbRemove').disabled = !queue || noSel;
     $('btnTbUp').disabled = !queue || noSel;
     $('btnTbDown').disabled = !queue || noSel;
-    /* tab 行（Default＝当前队列 / 音乐库） */
-    $('tabQueue').textContent = 'Default';
+    /* tab 文案（草稿标题行：我的收藏 | 音乐库 ＋ v5 队列视图）由 renderToolbar 同步选中态 */
+    const tf = $('tabFav');
+    if (tf) tf.textContent = '我的收藏';
+    $('tabQueue').textContent = '播放队列';
     $('tabLibrary').textContent = '音乐库';
-    $('tabQueue').classList.toggle('on', queue);
-    $('tabLibrary').classList.toggle('on', !queue);
-    $('tabQueue').setAttribute('aria-selected', String(queue));
-    $('tabLibrary').setAttribute('aria-selected', String(!queue));
   };
 
-  /* 队列 ⇄ 音乐库（tab 切换，R01 / R05） */
+  /* 我的收藏 ⇄ 音乐库 ⇄ 播放队列（tab 切换，R01 / R05 / 03 表二 #10） */
   U.setLibView = function (v) {
     if (store.get().ui.libView === v) return;
     store.set({ ui: { libView: v } });
     U.renderList();
-    U.renderTransport();
-    SW.toast(v === 'queue'
-      ? '已切到队列（Default）'
+    U.renderToolbar();
+    SW.toast(v === 'queue' ? '已切到播放队列（Default）'
+      : v === 'fav' ? '已切到我的收藏（演示数据 ＝ 心形点亮的曲目，03 表二 #11 待确认）'
       : '已切到音乐库：双击曲目＝整库设为队列并从本曲播放（R05 ②）', 'info');
   };
 
@@ -276,7 +281,10 @@
     const v = s.play.muted ? 0 : s.play.volume;
     const fill = $('volFill'); if (fill) fill.style.width = v + '%';
     const knob = $('volKnob'); if (knob) knob.style.left = v + '%';
-    $('volNum').textContent = s.play.muted ? 'MUTE' : v + '%';
+    const vn = $('volNum');
+    if (vn) vn.textContent = s.play.muted ? 'MUTE' : v + '%';
+    const vi = $('btnVolIcon');                              /* v6.2 严格图：百分比并入喇叭 title */
+    if (vi) vi.title = '静音 / 恢复（M）· ' + (s.play.muted ? 'MUTE' : v + '%');
     const bar = $('volBar');
     bar.setAttribute('aria-valuenow', v);
     bar.classList.toggle('muted', !!s.play.muted);
@@ -327,7 +335,8 @@
       '<i class="ct">重采样 ' + khz(outSr) + 'k/' + outBits + '</i></span>');
     if (s.settings.sleepMin && SW.sleep.remaining() > 0) chips.push('<span class="chip warn">' + SW.icon('timer', { size: 11 }) + '<i class="ct">定时 ' + SW.sleep.remainText() + '</i></span>');
     if (gaplessFlashNow()) chips.push('<span class="chip gap">' + SW.icon('corner-down-left', { size: 11 }) + '<i class="ct">无缝接续</i></span>');
-    $('chipRow').innerHTML = chips.join('');
+    const cr = $('chipRow');
+    if (cr) cr.innerHTML = chips.join('');   /* v6.3：播放区设备行已删（03 #15），无容器即跳过 */
   };
   U.markGapless = function () {
     gaplessFlash = Date.now();
@@ -350,16 +359,28 @@
   U.renderHead = function () { };
 
   U.renderTabs = function () { U.renderToolbar(); };
+  /* 区域标题栏 / tab 行 / 磁吸钮 / 底部条 的图标与状态（v6 三区各自可隐藏标题栏） */
   U.renderToolbar = function () {
     const s = store.get();
+    const view = s.ui.libView || 'queue';
     const lt = $('listTitle');
-    if (lt) lt.textContent = s.ui.libView === 'queue' ? '播放列表' : '音乐库';
+    if (lt) lt.textContent = view === 'fav' ? '我的收藏' : view === 'library' ? '音乐库' : '播放列表';
+    const ll = $('listLogo');
+    if (ll) ll.innerHTML = SW.icon(view === 'fav' ? 'heart' : view === 'library' ? 'library' : 'list-music', { size: 12 });
+    /* tab：我的收藏 / 音乐库 / 播放队列（草稿标题行） */
+    [['tabFav', 'fav'], ['tabLibrary', 'library'], ['tabQueue', 'queue']].forEach(([id, v]) => {
+      const b = $(id);
+      if (!b) return;
+      b.classList.toggle('on', view === v);
+      b.classList.toggle('fav', v === 'fav');
+      b.setAttribute('aria-selected', String(view === v));
+    });
     const lp = $('btnLyricPanel');
     if (lp) {
       const open = s.ui.lyricOpen !== false;
       lp.innerHTML = SW.icon('align-left', { size: 12 }) + (open ? '隐藏歌词' : '歌词秀');
       lp.classList.toggle('on', open);
-      lp.title = (open ? '隐藏' : '显示') + '歌词秀独立面板（L）· 03 表二 #5';
+      lp.title = (open ? '隐藏' : '显示') + '歌词区域（L）· 草稿底部「歌词秀」开关钮';
     }
     const lb = $('btnLyricBar');
     if (lb) {
@@ -367,12 +388,47 @@
       lb.innerHTML = SW.icon(open ? 'panel-right-close' : 'panel-right', { size: 12 });
       lb.classList.toggle('on', open);
       lb.setAttribute('aria-pressed', String(open));
-      lb.title = '歌词秀面板（L）';
+      lb.title = '歌词区域 显示 / 隐藏（L）';
+    }
+    const pb = $('btnPanelToggle');
+    if (pb) {
+      const open = s.ui.panelOpen !== false;
+      pb.innerHTML = SW.icon(open ? 'panel-bottom-close' : 'panel-bottom', { size: 12 });
+      pb.classList.toggle('on', !open);
+      pb.title = (open ? '隐藏' : '显示') + '列表区域（F2）';
     }
     const lc = $('btnLyricClose');
     if (lc) lc.innerHTML = SW.icon('x', { size: 13 });
+    const pc = $('btnPanelClose');
+    if (pc) pc.innerHTML = SW.icon('x', { size: 13 });
     const lg = $('lqLogo');
     if (lg) lg.innerHTML = SW.icon('align-left', { size: 12 });
+    /* 歌词区域标题（草稿右上「歌词名称/作者」= 当前曲名 / 艺术家） */
+    const t = SW.player.current();
+    const lbt = $('lyricBarTitle');
+    if (lbt) {
+      lbt.textContent = t ? (t.title || t.file) + ' / ' + (t.artist || '未知艺术家') : '歌词名称/作者';
+      lbt.title = lbt.textContent;
+    }
+    U.renderDockChrome();
+  };
+  /* 磁吸钮（三区标题栏）+ 首位统一标题栏的窗控钮态 */
+  U.renderDockChrome = function () {
+    if (!SW.dock) return;
+    const map = [['btnDockNow', 'now'], ['btnDockList', 'list'], ['btnDockLyric', 'lyric']];
+    map.forEach(([id, region]) => {
+      const b = $(id);
+      if (!b) return;
+      const merged = SW.dock.isMerged(region);
+      b.innerHTML = SW.icon(region === 'lyric' ? 'circle-dot' : 'magnet', { size: 12 });
+      b.classList.toggle('on', merged);
+      b.dataset.region = region;
+      b.title = region === 'now'
+        ? '磁吸：' + (SW.dock.layout().length === 1 ? '全部区域已并成一个面板 → 点击拆为独立窗口' : '点击把三区并成一个面板')
+        : merged ? '已磁吸进组合面板 → 点击拆为独立窗口' : '磁吸到播放区域（合并后本标题栏隐藏）· 或拖动本窗靠近组合边缘吸附';
+    });
+    const dots = $('lqFollow');
+    if (dots) dots.dataset.docked = String(SW.dock.isMerged('lyric'));
   };
 
   function rowsOf() {
@@ -382,6 +438,7 @@
     const match = (t) => !q || [t.title, t.artist, t.album, t.file].some((x) => norm(x) && norm(x).includes(q));
     let rows;
     if (s.ui.libView === 'queue') rows = s.queue.map((id, i) => Object.assign({}, SW.track(id), { i: i })).filter((t) => t && t.id && match(t));
+    else if (s.ui.libView === 'fav') rows = (s.favs || []).map((id, i) => Object.assign({}, SW.track(id), { i: i })).filter((t) => t && !t.hidden && match(t));
     else rows = SW.LIB.filter((t) => !t.hidden && !s.settings.noFolder && match(t)).map((t, i) => Object.assign({}, t, { i: i }));
     if (U.sort.key) {
       const k = U.sort.key, dir = U.sort.dir;
@@ -402,20 +459,25 @@
     const body = $('listBody');
     if (isEmpty()) {
       const folderGone = !!s.settings.noFolder;
-      $('emptyTitle').textContent = folderGone ? '音乐库还没有内容' : '队列是空的';
-      $('emptySub').textContent = folderGone ? '在 设置·音乐库 添加文件夹，或把文件拖进来' : '切到音乐库双击曲目，或把文件拖进来（R05 ①）';
-      $('emptyIcon').innerHTML = SW.icon(folderGone ? 'folder-plus' : 'music-off', { size: 28 });
-      $('btnGoLibrary').textContent = folderGone ? '添加文件夹' : (folderGone ? '' : '切到音乐库');
-      $('btnGoLibrary').innerHTML = (folderGone ? SW.icon('folder-plus', { size: 12 }) + '添加文件夹' : SW.icon('folder', { size: 12 }) + '切到音乐库');
+      const favEmpty = s.ui.libView === 'fav';
+      $('emptyTitle').textContent = favEmpty ? '还没有收藏的曲目' : folderGone ? '音乐库还没有内容' : '队列是空的';
+      $('emptySub').textContent = favEmpty ? '点播放区域右上 ♥ 收藏当前曲目（演示数据，03 表二 #11）'
+        : folderGone ? '在 设置·音乐库 添加文件夹，或把文件拖进来' : '切到音乐库双击曲目，或把文件拖进来（R05 ①）';
+      $('emptyIcon').innerHTML = SW.icon(favEmpty ? 'heart' : folderGone ? 'folder-plus' : 'music-off', { size: 28 });
+      $('btnGoLibrary').innerHTML = favEmpty ? SW.icon('music', { size: 12 }) + '切到音乐库'
+        : folderGone ? SW.icon('folder-plus', { size: 12 }) + '添加文件夹' : SW.icon('folder', { size: 12 }) + '切到音乐库';
       $('emptyState').classList.add('on');
       U.renderSum();
       return;
     }
     $('emptyState').classList.remove('on');
     if (!rows.length) {
-      body.innerHTML = '<div class="list-empty">' + SW.icon('search', { size: 24 }) + '<div>没有命中「<b>' + esc(s.ui.search) + '</b>」的条目</div><div>其余隐藏 · Esc 清空</div></div>';
+      body.innerHTML = '<div class="list-empty">' + SW.icon(s.ui.libView === 'fav' ? 'heart' : 'search', { size: 24 }) +
+        (s.ui.libView === 'fav' && !s.ui.search
+          ? '<div>还没有收藏的曲目</div><div>点播放区域右上 ♥ 即可加入（演示数据）</div>'
+          : '<div>没有命中「<b>' + esc(s.ui.search) + '</b>」的条目</div><div>其余隐藏 · Esc 清空</div>') + '</div>';
       U.renderSum();
-      U.renderQuickCount(0, s.ui.libView === 'queue' ? s.queue.length : SW.LIB.filter((t) => !t.hidden).length);
+      U.renderQuickCount(0, U.totalOfView());
       return;
     }
     const q = (s.ui.search || '').trim().toLowerCase();
@@ -426,15 +488,36 @@
       (rows.length > BATCH ? '<div class="list-empty">虚拟滚动示意：已渲染 ' + shown + ' / ' + rows.length + ' 行（50 行/批）</div>' : '');
     bindRows(body, s.ui.libView);
     U.renderSum();
-    U.renderQuickCount(rows.length, s.ui.libView === 'queue' ? s.queue.length : SW.LIB.filter((t) => !t.hidden).length);
-    if (s.ui.libView === 'queue') U.locateCurrent(false);
+    U.renderQuickCount(rows.length, U.totalOfView());
+    U.locateCurrent(false);
+  };
+  /* 当前 tab 的条目总数（命中计数分母） */
+  U.totalOfView = function () {
+    const s = store.get();
+    if (s.ui.libView === 'queue') return s.queue.length;
+    if (s.ui.libView === 'fav') return (s.favs || []).length;
+    return SW.LIB.filter((t) => !t.hidden && !s.settings.noFolder).length;
+  };
+  /* 收藏（演示数据，03 表二 #11） */
+  U.isFav = function (id) { return (store.get().favs || []).indexOf(id) >= 0; };
+  U.toggleFav = function (id) {
+    const cur = (store.get().favs || []).slice();
+    const i = cur.indexOf(id);
+    if (i >= 0) cur.splice(i, 1); else cur.push(id);
+    store.set({ favs: cur });
+    store.persist();
+    U.renderStatus();
+    U.renderList();
+    const t = SW.track(id);
+    SW.toast(i >= 0 ? '已取消收藏「' + (t ? t.title : id) + '」（我的收藏 tab 同步）' : '已收藏「' + (t ? t.title : id) + '」→ 我的收藏 tab', 'info', 2400);
+    return i < 0;
   };
 
-  /* AIMP 双行条目：主行「艺术家 - 标题」／副行「专辑 · 采样率, 码率, 体积」（R08 副行口径）＋ 格式徽标 ＋ 时长 */
+  /* 草稿双行条目：主行「艺术家 – 标题」／副行「专辑 · 采样率, 码率, 体积」（R08 副行口径）＋ 格式徽标着色 ＋ 时长 */
   function isLossless(t) { return !!t && (['FLAC', 'ALAC', 'WAV', 'AIFF'].indexOf(t.fmt) >= 0 || t.sr >= 48000 || t.bits >= 24); }
   function rowHtml(t, i, view, q) {
     const s = store.get();
-    const cur = s.play.trackId === t.id && view === 'queue';
+    const cur = s.play.trackId === t.id;
     const num = view === 'queue' ? String(t.i + 1).padStart(2, '0') : String(t.track || i + 1).padStart(2, '0');
     const fmtCol = SW.field.formatColor(t.fmt, t.art);
     const title = hl((t.artist ? t.artist + ' - ' : '') + (t.title || t.file), q);
@@ -475,7 +558,7 @@
       store.set({ ui: { selId: id } });
     });
     el.addEventListener('dblclick', () => {
-      if (view === 'library') {
+      if (view !== 'queue') {
         if (t && t.stale) { SW.toast('该文件已失效，无法播放（R01 ③）', 'danger'); return; }
         SW.player.playFromLibrary(id);
         U.renderAll();
@@ -577,15 +660,15 @@
     SW.toast('按' + SORTS[key] + (U.sort.dir > 0 ? '升序' : '降序') + '排列（R01 ②）', 'info', 2600);
   };
 
-  /* 汇总行（AIMP：曲目数 · 总时长 · 总大小） */
+  /* 汇总行（草稿：`7首 · 01:25:11 · 584.14MB`，时长 h:mm:ss） */
   U.renderSum = function () {
     const s = store.get();
     const rows = U._rows.length ? U._rows : rowsOf();
     const sum = rows.reduce((a, t) => a + t.dur, 0);
     const size = rows.reduce((a, t) => a + (Number(t.size) || 0), 0);
     const h = Math.floor(sum / 3600), m = Math.floor((sum % 3600) / 60), sec = Math.floor(sum % 60);
-    $('lmSum').textContent = rows.length + ' 首 · ' + (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
-    $('lmSize').textContent = size >= 1024 ? (size / 1024).toFixed(2) + ' GB' : size.toFixed(2) + ' MB';
+    $('lmSum').textContent = rows.length + '首 · ' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+    $('lmSize').textContent = (size >= 1024 ? (size / 1024).toFixed(2) + 'GB' : size.toFixed(2) + 'MB');
     const sc = $('lmScan');
     sc.hidden = !s.ui.scanning;
     sc.innerHTML = s.ui.scanning ? SW.icon('refresh-cw', { size: 10 }) + '正在索引… ' + Math.round(s.ui.scanPct) + '%' : '';
@@ -642,18 +725,15 @@
   };
   U.eject = function () { U.confirmClear(); };
 
-  /* 歌词秀 · 独立副面板（03 表二 #5，17:47 确认：参考 TTPlayer 右侧「歌词秀」）
-     显隐：winbox[data-lyric] + #lyricCol[hidden]；隐藏时主窗回到双面板原宽度。
+  /* 歌词区域（草稿右侧）：深蓝底逐行 + 当前行高亮底条；显隐＝区域节点 hidden（磁吸态同样适用）
      内容：当前行居中高亮 + 上下渐隐（.lc-fade）+ 点行 seek + 手滚「恢复跟随」（js/lyric.js 复用）。 */
   U.renderLyricCol = function () { U.renderLyricPane(); };
   U.renderLyricPane = function () {
     const s = store.get();
-    const col = $('lyricCol');
-    const box = $('winbox');
-    if (!col || !box) return;
+    const reg = $('regLyric');
+    if (!reg) return;
     const open = s.ui.lyricOpen !== false;
-    col.hidden = !open;
-    box.dataset.lyric = open ? 'on' : 'off';
+    reg.hidden = !open;
     const t = SW.player.current();
     const data = SW.lyric.for(t);
     const hasLrc = !!(data && !data.error);
@@ -687,15 +767,16 @@
     }
   };
   U.lyricOpen = () => store.get().ui.lyricOpen !== false;
-  /** 显示 / 隐藏歌词面板（无歌词也允许打开 → 面板内显示提示卡，R10 ③ 不报错） */
+  /** 显示 / 隐藏歌词区域（磁吸态同样生效；无歌词也允许打开 → 面板内显示提示卡，R10 ③ 不报错） */
   U.toggleLyricPanel = function (force) {
     const open = typeof force === 'boolean' ? force : !(store.get().ui.lyricOpen !== false);
     store.set({ ui: { lyricOpen: open } });
     U.renderLyricPane();
     U.renderChrome();
+    const merged = SW.dock && SW.dock.isMerged('lyric');
     SW.toast(open
-      ? '歌词秀面板已打开（右侧副面板 · 隐藏则回到双面板原宽度，03 表二 #5）'
-      : '歌词秀面板已隐藏 → 双面板原宽度（L 同效）', 'info', 2600);
+      ? '歌词区域已显示' + (merged ? '（磁吸在组合面板内 · 缝上「分离」可拆为独立窗口）' : '（独立小窗 · 拖近组合边缘可磁吸）')
+      : '歌词区域已隐藏（L 同效）', 'info', 2600);
     return open;
   };
   /* 兼容旧调用点（keys h10 / 菜单 / 演示钮）：语义改为歌词面板显隐 */
@@ -706,9 +787,9 @@
   U.togglePanel = function () {
     const open = store.get().ui.panelOpen !== false;
     store.set({ ui: { panelOpen: !open } });
-    U.renderChrome();
-    U.renderTransport();   /* 分隔条 CLOSE 文案/图标同步（收起↔展开） */
-    SW.toast(open ? '列表面板已恢复（F2）' : '列表面板已收起 → 仅正在播放面板（F2）', 'info', 2400);
+    U.renderChrome();      /* dock.apply 同步区域 hidden + 外框贴合 */
+    U.renderTransport();
+    SW.toast(open ? '列表区域已隐藏 → 仅播放区域（F2）' : '列表区域已恢复（F2）', 'info', 2400);
   };
   U.toggleSpectrum = function () {
     const order = ['on', 'play', 'off'];
@@ -766,17 +847,17 @@
     U.renderChrome();
   };
   U.placeSettings = function () {
-    const w = $('settingsWin'), win = $('win'), box = $('winbox');
-    if (!w || !win || w.hidden) return;
+    const w = $('settingsWin'), box = $('win');
+    if (!w || !box || w.hidden) return;
     const sr = $('stage').getBoundingClientRect();
     const br = box.getBoundingClientRect();
     const SW_W = 560, GAP = 18;
     let boxLeft = br.left - sr.left;
     let left = boxLeft + br.width + GAP;
-    /* 舞台放不下「主窗(+歌词面板) + 设置小窗」时，未手动拖动过则整体左移主窗组，避免遮挡 */
+    /* 舞台放不下「组合面板 + 设置小窗」时，未手动拖动过则整体左移组合，避免遮挡 */
     if (left + SW_W > sr.width - 8) {
       const need = br.width + GAP + SW_W + 16;
-      if (box.dataset.pos !== '1' && need <= sr.width) {
+      if (!box.style.left && need <= sr.width) {
         boxLeft = Math.max(8, Math.round((sr.width - need) / 2));
         box.style.left = boxLeft + 'px';
         box.style.transform = 'none';
@@ -829,7 +910,6 @@
         row('主题', '浅色 / 深色 / 跟随系统（R13 ①）', microSeg('theme', [['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']], st.theme)) +
         row('封面取色强调', '当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底', sw('colorPick', st.colorPick)) +
         row('频谱可视化', '常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）', microSeg('spectrum', [['on', '开'], ['play', '仅播放'], ['off', '关']], st.spectrum)) +
-        row('数字时钟', '已播 / 剩余 / 总时长 / 轮播（点时钟同效，已持久化）', microSeg('ledMode', [['elapsed', '已播'], ['remain', '剩余'], ['total', '总时长'], ['rotate', '轮播']], st.ledMode)) +
         row('交替行纹', '列表偶数行加底纹（§3.2）', sw('zebra', st.zebra)) +
         row('动效', '关闭后：频谱停帧、LED 直切、无 marquee', sw('motion', st.motion));
     }

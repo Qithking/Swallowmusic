@@ -149,7 +149,8 @@
   }
 
   function bind() {
-    const win = document.getElementById('win');
+    /* v6：遮罩与拖放热区 = 磁吸层（dockLayer），覆盖全部组合外框（区域可独立成窗） */
+    const win = document.getElementById('dockLayer') || document.getElementById('win');
     let depth = 0;
     win.addEventListener('dragenter', (e) => {
       if (!e.dataTransfer) return;
