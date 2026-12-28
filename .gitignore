@@ -69,3 +69,5 @@ temp/
 *.tmp
 
 .work/
+/AGENTS.md
+/agent/
