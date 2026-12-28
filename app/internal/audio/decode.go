@@ -31,6 +31,12 @@ type Decoder interface {
 // Open 按扩展名打开纯 Go 解码器（R08）。FLAC/AAC/MP3/Opus 随后续接入。
 func Open(path string) (Decoder, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
+	case ".aif", ".aiff":
+		pcm, err := DecodeAIFF(path)
+		if err != nil {
+			return nil, err
+		}
+		return &memDecoder{pcm: pcm}, nil
 	case ".wav":
 		pcm, err := DecodeWav(path)
 		if err != nil {
@@ -253,7 +259,7 @@ func (d *mp3Decoder) Read(p []float32) (int, error) {
 	return copy(p, decodePCM(d.tmp[:nb], 16)), err
 }
 func (d *mp3Decoder) SampleRate() int            { return d.fmt.SampleRate }
-func (d *mp3Decoder) Channels() int              { return d.fmt.Channels }
+func (d *mp3Decoder) Channels() int              { return 2 } // saprobe-mp3 恒输出立体声
 func (d *mp3Decoder) BitDepth() int              { return d.fmt.BitDepth }
 func (d *mp3Decoder) Duration() time.Duration    { return 0 }
 func (d *mp3Decoder) Seek(t time.Duration) error { return errors.New("audio: mp3 seek 待接") }

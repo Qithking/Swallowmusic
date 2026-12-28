@@ -204,3 +204,20 @@ func TestPlayAt(t *testing.T) {
 		t.Fatal("不在队列的 id 应返回 ErrEmpty")
 	}
 }
+
+func TestPlayOrEnqueue(t *testing.T) {
+	s, ids, _ := newTestService(t, 3)
+	_ = s.SetQueue(ids[:1]) // 队列只有第 1 首
+	if err := s.PlayOrEnqueue(ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	if s.CurrentID() != ids[2] {
+		t.Fatalf("应播放第 3 首，当前=%d", s.CurrentID())
+	}
+	if s.Len() != 2 {
+		t.Errorf("库曲目应已入队，队列长度=%d want 2", s.Len())
+	}
+	if !s.Playing() {
+		t.Error("应自动播放")
+	}
+}

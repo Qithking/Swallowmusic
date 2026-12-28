@@ -403,3 +403,11 @@ func (s *Service) PlayAt(id int64) error {
 	s.playing = true
 	return s.persist()
 }
+
+// PlayOrEnqueue 播放指定曲目：不在队列则先入队（R05 双击库/收藏曲目入队播放）。
+func (s *Service) PlayOrEnqueue(id int64) error {
+	if s.indexOf(id) < 0 {
+		s.ids = append(s.ids, id)
+	}
+	return s.PlayAt(id)
+}

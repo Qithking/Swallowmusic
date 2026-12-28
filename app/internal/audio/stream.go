@@ -2,6 +2,7 @@ package audio
 
 import (
 	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,8 @@ type StreamPlayer struct {
 	stopOnce sync.Once
 	playing  atomic.Bool
 	ended    atomic.Bool
+	volume   atomic.Uint32 // float32 位（0..1）
+	muted    atomic.Bool
 }
 
 // NewStreamPlayer 建流式播放器并启动预取。
@@ -38,6 +41,7 @@ func NewStreamPlayer(cx *core.Scope, dec Decoder) (*StreamPlayer, error) {
 		return nil, err
 	}
 	p.out = out
+	p.volume.Store(math.Float32bits(1))
 	go p.prefetch()
 	return p, nil
 }
@@ -47,8 +51,26 @@ func (p *StreamPlayer) render(buf []float32) int {
 	if !p.playing.Load() {
 		return 0
 	}
-	return p.ring.Read(buf)
+	n := p.ring.Read(buf)
+	if n > 0 {
+		v := math.Float32frombits(p.volume.Load())
+		if p.muted.Load() {
+			v = 0
+		}
+		if v != 1 {
+			for i := 0; i < n; i++ {
+				buf[i] *= v
+			}
+		}
+	}
+	return n
 }
+
+// SetVolume 设音量 0..1（R03 ③）。
+func (p *StreamPlayer) SetVolume(v float32) { p.volume.Store(math.Float32bits(v)) }
+
+// SetMuted 静音（R03）。
+func (p *StreamPlayer) SetMuted(m bool) { p.muted.Store(m) }
 
 // prefetch 后台：解码→写 ring，带背压；解码结束置 ended。
 func (p *StreamPlayer) prefetch() {

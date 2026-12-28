@@ -84,19 +84,23 @@ type state struct {
 	settings *desktop.Window
 	hotkv    *desktop.HotKey
 
-	ps           *player.Service                 // 播放内核（4-A.5 接线）
-	ls           *library.Service                // 音乐库扫描
-	queue        *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
-	lyricLines   *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
-	lyricTrackID int64                           // 已加载歌词的曲目 id
-	lyricRef     core.Ref                        // 歌词滚动引用（跟随当前行）
-	libView      *core.Signal[string]            // 列表视图 queue/library/fav（R05）
-	setSvc       *settings.Service               // 设置读写（R13）
-	spectrumMode *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
-	zebra        *core.Signal[bool]              // 交替行纹（R13）
-	setGroup     *core.Signal[string]
-	sleep        *sleep.Timer // 睡眠定时（R20）
-	folders      *core.Signal[[]storage.Folder]
+	ps            *player.Service                 // 播放内核（4-A.5 接线）
+	ls            *library.Service                // 音乐库扫描
+	queue         *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
+	lyricLines    *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
+	lyricTrackID  int64                           // 已加载歌词的曲目 id
+	stream        *audio.StreamPlayer             // 流式播放（4-D.3）
+	streamTrackID int64                           // 当前流对应曲目
+	coverData     []byte                          // 当前封面字节（R15）
+	coverTrackID  int64                           // 封面已读的曲目
+	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
+	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
+	setSvc        *settings.Service               // 设置读写（R13）
+	spectrumMode  *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
+	zebra         *core.Signal[bool]              // 交替行纹（R13）
+	setGroup      *core.Signal[string]
+	sleep         *sleep.Timer // 睡眠定时（R20）
+	folders       *core.Signal[[]storage.Folder]
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
@@ -383,7 +387,18 @@ func App(app *core.Scope, st *state) {
 		if st.ps != nil {
 			if st.ps.Playing() {
 				st.frame.Update(func(n int) int { return n + 1 })
-				_ = st.ps.Tick(250 * time.Millisecond)
+				if st.stream != nil {
+					if st.stream.Ended() {
+						_ = st.ps.Next()
+						if t, ok := st.ps.Current(); ok {
+							st.startStream(t)
+						}
+					} else {
+						st.elapsed.Set(st.stream.Position())
+					}
+				} else {
+					_ = st.ps.Tick(250 * time.Millisecond)
+				}
 				st.syncFromPlayer()
 				publishNowPlaying(app, st)
 			}
@@ -431,8 +446,14 @@ func setPlaying(st *state, on bool) {
 	if st.ps != nil {
 		if on {
 			_ = st.ps.Play()
+			if st.stream != nil {
+				_ = st.stream.Play()
+			}
 		} else {
 			_ = st.ps.Pause()
+			if st.stream != nil {
+				st.stream.Pause()
+			}
 		}
 		st.syncFromPlayer()
 	} else {
@@ -522,7 +543,7 @@ func publishNowPlaying(app *core.Scope, st *state) {
 	if total <= 0 {
 		total = fakeTotal
 	}
-	app.SetNowPlaying(core.NowPlaying{
+	np := core.NowPlaying{
 		Title:    st.title.GetUntracked(),
 		Artist:   st.artist.GetUntracked(),
 		Album:    st.album.GetUntracked(),
@@ -533,7 +554,11 @@ func publishNowPlaying(app *core.Scope, st *state) {
 			core.MediaPlay, core.MediaPause, core.MediaTogglePlayPause, core.MediaStop,
 			core.MediaNext, core.MediaPrevious, core.MediaSeek, core.MediaSkipForward, core.MediaSkipBackward,
 		},
-	})
+	}
+	if len(st.coverData) > 0 {
+		np.Artwork = &core.ImageSource{Data: st.coverData}
+	}
+	app.SetNowPlaying(np)
 }
 
 // mediaCommandLabel 给系统命令一个可读名。
@@ -766,6 +791,8 @@ func (st *state) syncFromPlayer() {
 				lines = demoLRC() // 无真歌词：回退演示，对齐定稿 R02
 			}
 			st.lyricLines.Set(lines)
+			st.startStream(t) // 真实文件则起流出流（4-D.3）
+			st.coverData = library.CoverBytes(t.Path)
 		}
 	}
 	st.refreshQueue()
@@ -818,6 +845,9 @@ func setMode(st *state, idx int) {
 func toggleMute(st *state) {
 	if st.ps != nil {
 		_ = st.ps.ToggleMute()
+		if st.stream != nil {
+			st.stream.SetMuted(st.ps.Muted())
+		}
 		st.syncFromPlayer()
 		return
 	}
@@ -931,7 +961,11 @@ func seekBy(st *state, d time.Duration) {
 	if st.ps == nil {
 		return
 	}
-	_ = st.ps.Seek(st.ps.Position() + d)
+	pos := st.ps.Position() + d
+	_ = st.ps.Seek(pos)
+	if st.stream != nil {
+		_ = st.stream.Seek(pos)
+	}
 	st.syncFromPlayer()
 	publishNowPlaying(st.scope, st)
 }
@@ -942,5 +976,44 @@ func setVolumeBy(st *state, delta int) {
 		return
 	}
 	_ = st.ps.SetVolume(st.ps.Volume() + delta)
+	if st.stream != nil {
+		st.stream.SetVolume(float32(st.ps.Volume()) / 100)
+	}
 	st.syncFromPlayer()
+}
+
+// startStream 为真实音频文件建流式播放器并出流；无文件（demo 虚拟路径）则回退假时钟。
+func (st *state) startStream(t storage.Track) {
+	st.stopStream()
+	if st.scope == nil {
+		return
+	}
+	if _, err := os.Stat(t.Path); err != nil {
+		return // demo 曲目无真实文件，不建流
+	}
+	dec, err := audio.Open(t.Path)
+	if err != nil {
+		return
+	}
+	sp, err := audio.NewStreamPlayer(st.scope, dec)
+	if err != nil {
+		_ = dec.Close()
+		return
+	}
+	st.stream = sp
+	st.streamTrackID = t.ID
+	sp.SetVolume(float32(st.ps.Volume()) / 100)
+	sp.SetMuted(st.ps.Muted())
+	if st.playing.GetUntracked() {
+		_ = sp.Play()
+	}
+}
+
+// stopStream 关闭当前流。
+func (st *state) stopStream() {
+	if st.stream != nil {
+		st.stream.Close()
+		st.stream = nil
+		st.streamTrackID = 0
+	}
 }

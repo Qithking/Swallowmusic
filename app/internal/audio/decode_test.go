@@ -64,6 +64,7 @@ func TestOpenUnsupported(t *testing.T) {
 
 func TestOpenFormats(t *testing.T) {
 	for _, p := range []string{
+		"/tmp/codec-verify/samples/test.aiff",
 		"/tmp/codec-verify/samples/test.opus",
 		"/tmp/codec-verify/samples/test.flac",
 		"/tmp/codec-verify/samples/test.mp3",

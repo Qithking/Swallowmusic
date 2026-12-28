@@ -916,7 +916,7 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 				return
 			}
 			if id, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
-				_ = st.ps.PlayAt(id)
+				_ = st.ps.PlayOrEnqueue(id)
 				st.syncFromPlayer()
 				publishNowPlaying(st.scope, st)
 			}
