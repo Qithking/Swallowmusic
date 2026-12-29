@@ -4,7 +4,9 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"strings"
 
+	"swallowmusic/internal/hotkey"
 	"swallowmusic/internal/storage"
 )
 
@@ -35,6 +37,42 @@ func settingsView(st *state) core.Node {
 
 	return core.View{
 		TestID: "settings-root",
+		// R16 录制态：hkRecording 期间接住任意键（先于应用级绑定与控件）。
+		Ref:       &st.setRootRef,
+		Focusable: func() bool { return true },
+		OnKeyDown: func(e core.KeyEvent) bool {
+			if st.hkRecording.GetUntracked() == "" {
+				return false
+			}
+			id := st.hkRecording.GetUntracked()
+			if e.Key == "escape" {
+				st.hkRecording.Set("")
+				st.hkMsg.Set("已取消录制")
+				return true
+			}
+			combo := hotkey.ComboFromEvent(e)
+			if combo == "" {
+				return true // 纯修饰键：继续等组合的最后一键
+			}
+			persist, err := st.keys.Set(id, combo)
+			st.hkRecording.Set("")
+			if err != nil {
+				st.hkMsg.Set("冲突：" + err.Error())
+				return true
+			}
+			if st.setSvc != nil {
+				_ = st.setSvc.Set("hotkeys", persist)
+			}
+			st.rebindHotkey(combo) // 新组合即时生效（R16 ②）
+			label := ""
+			for _, a := range st.keys.Actions() {
+				if a.ID == id {
+					label = a.Label
+				}
+			}
+			st.hkMsg.Set("已改绑「" + label + "」→ " + hotkeyLabel(st, combo))
+			return true
+		},
 		Style: core.Style{
 			Width:        core.Pt(setW),
 			Height:       core.Pt(setH),
@@ -359,27 +397,117 @@ func bufIdxFn(st *state) func() int {
 	}
 }
 
+// settingsHotkeys R16 快捷键组：默认表列表 + 行内录制改绑 + 冲突提示 + 单行/全部恢复默认。
+// 录制键捕获挂在 settings-root 的 OnKeyDown（见 settingsView），Esc 取消。
 func settingsHotkeys(st *state) core.Node {
-	hk := []struct{ action, keys string }{
-		{"播放 / 暂停", "Space"},
-		{"静音 / 恢复", "M"},
-		{"歌词面板 显示/隐藏", "L"},
-		{"快进 / 快退 5 秒", "→ / ←"},
-		{"音量 + / −", "↑ / ↓"},
-		{"显示 mini 面板", "Ctrl+Alt+Space"},
-	}
-	rows := make([]core.Node, 0, len(hk))
-	for i, h := range hk {
+	svc := st.keys
+	rows := make([]core.Node, 0, len(svc.Actions())+2)
+	rows = append(rows, core.Text{ContentFunc: func() string {
+		if msg := st.hkMsg.Get(); msg != "" {
+			return msg
+		}
+		if rec := st.hkRecording.Get(); rec != "" {
+			return "录制中：按下新组合键（Esc 取消）"
+		}
+		return "点击组合键开始录制；改绑即时生效并保存（R16 ②）"
+	}, Style: core.Style{FontSize: 10, Color: colText3(), LineHeight: 14, Margin: core.Edges{Bottom: 4}}})
+	for _, a := range svc.Actions() {
+		act := a
 		rows = append(rows, core.View{Style: core.Style{
-			Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween,
-			Padding: core.Edges{Top: 7, Bottom: 7},
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+			Padding: core.Edges{Top: 6, Bottom: 6},
 		}, Children: []core.Node{
-			core.Text{Content: h.action, Style: core.Style{FontSize: 12, Color: core.RGB(cText1)}},
-			core.Text{Content: h.keys, Style: core.Style{FontSize: 11, FontFamily: core.FontMonospace, Color: colText2(), Padding: core.Edges{Left: 8, Right: 8, Top: 2, Bottom: 2}, CornerRadius: 5, Background: core.RGB(cSurface)}},
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Gap: 1}, Children: []core.Node{
+				core.Text{Content: act.Label, Style: core.Style{FontSize: 12, Color: core.RGB(cText1)}},
+			}},
+			base.Button{TestID: "hk-" + act.ID,
+				OnPress: func(core.PressEvent) {
+					st.hkMsg.Set("")
+					if st.hkRecording.GetUntracked() == act.ID {
+						st.hkRecording.Set("") // 再点同行 = 取消
+					} else {
+						st.hkRecording.Set(act.ID)
+						st.setRootRef.Focus() // 焦点移到根，OnKeyDown 接录制键
+					}
+				},
+				StyleFunc: func() core.Style {
+					rec := st.hkRecording.Get() == act.ID
+					base := core.Style{
+						Height: core.Pt(22), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+						Padding:    core.Edges{Left: 8, Right: 8},
+						Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+						Hover: &core.Style{BorderColor: core.RGB(cAccentHi)},
+					}
+					if rec {
+						base.BorderColor = core.RGB(cAccent)
+						base.Background = colAccentSoft12()
+					}
+					return base
+				},
+				Children: []core.Node{core.Text{ContentFunc: func() string {
+					if st.hkRecording.Get() == act.ID {
+						return "按键…"
+					}
+					return hotkeyLabel(st, svc.ComboOf(act.ID))
+				}, StyleFunc: func() core.Style {
+					s := core.Style{FontSize: 11, FontFamily: core.FontMonospace, Color: colText2()}
+					if svc.Customized(act.ID) {
+						s.Color = core.RGB(cAccentHi)
+					}
+					if st.hkRecording.Get() == act.ID {
+						s.Color = core.RGB(cAccentHi)
+					}
+					return s
+				}}},
+			},
+			core.Show{When: func() bool { return svc.Customized(act.ID) }, Then: func(*core.Scope) core.Node {
+				return base.Button{TestID: "hkDef-" + act.ID, OnPress: func(core.PressEvent) {
+					persist := svc.ResetOne(act.ID)
+					_ = st.setSvc.Set("hotkeys", persist)
+					st.hkMsg.Set("已恢复默认：" + act.Label)
+				}, Style: core.Style{
+					Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 6,
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover: &core.Style{Background: core.RGB(cSurface2)},
+				}, Children: []core.Node{iconNode(lucide.RotateCcw(), 11, colText3())}}
+			}},
 		}})
-		_ = i
 	}
-	return groupCol("快捷键", append(rows, core.Text{Content: "自定义与录制（R16 ②③）待快捷键服务完善后开放", Style: core.Style{FontSize: 10, Color: colText3(), Margin: core.Edges{Top: 8}}})...)
+	rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Top: 6}}, Children: []core.Node{
+		setBtn("hkResetAll", "全部恢复默认", func() {
+			persist := svc.ResetAll()
+			_ = st.setSvc.Delete("hotkeys")
+			_ = st.setSvc.Set("hotkeys", persist) // 空 map 落库，重启仍为空
+			st.hkRecording.Set("")
+			st.hkMsg.Set("已恢复全部默认快捷键")
+		}),
+	}})
+	return groupCol("快捷键", rows...)
+}
+
+// hotkeyLabel 组合展示名：macOS 用 ⌃⌥⇧⌘ 符号（修饰序 ctrl/alt/shift/meta + 键名大写），
+// 其余端用 Ctrl+Alt+Shift+Key 大写形。
+func hotkeyLabel(st *state, combo string) string {
+	if combo == "" {
+		return "—"
+	}
+	parts := strings.Split(combo, "+")
+	key := parts[len(parts)-1]
+	mods := parts[:len(parts)-1]
+	if st.keys.IsApple() {
+		sym := map[string]string{"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "meta": "⌘"}
+		var b strings.Builder
+		for _, m := range mods {
+			b.WriteString(sym[m])
+		}
+		b.WriteString(strings.ToUpper(key))
+		return b.String()
+	}
+	for i, m := range mods {
+		mods[i] = strings.ToUpper(m[:1]) + m[1:]
+	}
+	mods = append(mods, strings.ToUpper(key))
+	return strings.Join(mods, "+")
 }
 
 // setBtn 设置内的小按钮。

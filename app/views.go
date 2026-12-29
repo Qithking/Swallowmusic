@@ -1133,6 +1133,7 @@ func listTools(cx *core.Scope, st *state) core.Node {
 						TestID:      "quickInput",
 						Placeholder: "快速搜索（⌘F）",
 						Value:       st.query.Get,
+						Ref:         &st.searchRef, // h13 Ctrl+F/⌘F 聚焦目标
 						OnChange:    func(text string) { st.query.Set(text); st.refreshQueue() },
 						Style: core.Style{
 							FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11,

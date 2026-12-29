@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 
 	"swallowmusic/internal/audio"
+	"swallowmusic/internal/hotkey"
 	"swallowmusic/internal/library"
 	"swallowmusic/internal/player"
 	"swallowmusic/internal/settings"
@@ -87,6 +89,11 @@ type state struct {
 	hotkv    *desktop.HotKey
 
 	ps            *player.Service                 // 播放内核（4-A.5 接线）
+	keys          *hotkey.Service                 // R16 快捷键映射服务
+	hkRecording   *core.Signal[string]            // 录制中的动作 id（空 = 未录制）
+	hkMsg         *core.Signal[string]            // 录制结果/冲突提示
+	searchRef     core.Ref                        // 快速搜索框（h13 聚焦）
+	setRootRef    core.Ref                        // 设置窗根（录制态 OnKeyDown 挂点）
 	ls            *library.Service                // 音乐库扫描
 	queue         *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
 	lyricLines    *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
@@ -171,6 +178,9 @@ func App(app *core.Scope, st *state) {
 			setPlaying(st, false)
 		}
 	})
+	st.keys = hotkey.New(runtime.GOOS == "darwin")
+	st.hkRecording = core.NewSignal(app, "")
+	st.hkMsg = core.NewSignal(app, "")
 	st.bitInfo = core.NewSignal(app, "未输出")
 	st.devList = core.NewSignalFunc(app, []audio.Device(nil), func(a, b []audio.Device) bool { return slices.Equal(a, b) })
 	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
@@ -183,6 +193,12 @@ func App(app *core.Scope, st *state) {
 		st.ps = player.New(db)
 		st.ls = library.NewService(db)
 		st.setSvc = settings.New(db)
+		// R16：从 settings("hotkeys") 恢复自定义映射（actionID → 组合）。
+		var hk map[string]string
+		if err := st.setSvc.GetInto("hotkeys", &hk); err != nil || hk == nil {
+			hk = map[string]string{}
+		}
+		st.keys.UseCustom(hk)
 		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
 		st.zebra.Set(st.setSvc.Bool("zebra", true))
 		if fl, err := st.ls.Folders(); err == nil {
@@ -371,10 +387,14 @@ func App(app *core.Scope, st *state) {
 		}
 	})
 
-	// R18 入口验证：「打开方式」交给的绝对路径（只打印，不入库不播）。
+	// R18「打开方式」：路径入横幅（与拖拽同视觉）+ 走 intakeFiles 入库入队并起播。
 	desktop.OnOpenFiles(app, func(paths []string) {
 		fmt.Printf("[R18] OnOpenFiles 收到 %d 个路径: %v\n", len(paths), paths)
 		appendDropped(app, st, paths)
+		app.Post(func() {
+			st.intakeFiles(paths)
+			st.syncFromPlayer()
+		})
 	})
 
 	// V5：媒体键/系统播控命令 → 打日志 + 同步状态。
@@ -451,18 +471,68 @@ func App(app *core.Scope, st *state) {
 	}
 	app.AfterFunc(250*time.Millisecond, tick)
 
-	// R16 应用内默认快捷键（作用域级，聚焦时生效）。
-	app.OnKey("space", func() { setPlaying(st, !st.playing.GetUntracked()) })
-	app.OnKey("m", func() { toggleMute(st) })
-	app.OnKey("l", func() { toggleLyric(app, st) })
-	app.OnKey("f2", func() { st.listOpen.Set(!st.listOpen.GetUntracked()) })
-	app.OnKey("right", func() { seekBy(st, 5*time.Second) })
-	app.OnKey("left", func() { seekBy(st, -5*time.Second) })
-	app.OnKey("up", func() { setVolumeBy(st, 5) })
-	app.OnKey("down", func() { setVolumeBy(st, -5) })
+	// R16 应用内快捷键：默认表+自定义组合全量绑定（hotkey 服务查表分发，改绑即换映射）。
+	hotkey.BindAll(app, st.keys, func(id string) { runHotkey(app, st, id) })
 
 	// V5：启动即发布一条假曲目，让控制中心立刻能看到（验证发布通路）。
 	publishNowPlaying(app, st)
+}
+
+// runHotkey R16 动作分发（h1–h14 → 现有函数；别名经 AllCombos 归入所属动作）。
+func runHotkey(app *core.Scope, st *state, id string) {
+	switch id {
+	case "h1":
+		setPlaying(st, !st.playing.GetUntracked())
+	case "h2":
+		prevTrack(st)
+	case "h3":
+		nextTrack(st)
+	case "h4":
+		setVolumeBy(st, 5)
+	case "h5":
+		setVolumeBy(st, -5)
+	case "h6":
+		seekBy(st, 5*time.Second)
+	case "h7":
+		seekBy(st, -5*time.Second)
+	case "h8":
+		toggleMute(st)
+	case "h9":
+		setMode(st, (st.mode.GetUntracked()+1)%len(fakeModes))
+	case "h10":
+		toggleLyric(app, st)
+	case "h11":
+		cycleSpectrum(app, st)
+	case "h12":
+		st.listOpen.Set(!st.listOpen.GetUntracked())
+	case "h13":
+		st.searchRef.Focus() // 搜索框为 core.Input，Ref.Focus 可停靠
+	case "h14":
+		if st.main != nil {
+			st.main.Show()
+			st.main.Focus()
+		}
+	}
+}
+
+// rebindHotkey 改绑后为新组合补绑定（旧组合的绑定查映射自动失效，无 stale 触发）。
+func (st *state) rebindHotkey(combo string) {
+	if st.scope != nil && st.keys != nil {
+		hotkey.BindCombo(st.scope, st.keys, combo, func(id string) { runHotkey(st.scope, st, id) })
+	}
+}
+
+// cycleSpectrum F1 三态：on → play → off → on（与设置·外观同信号，落库持久）。
+func cycleSpectrum(app *core.Scope, st *state) {
+	next := map[string]string{"on": "play", "play": "off", "off": "on"}[st.spectrumMode.GetUntracked()]
+	if next == "" {
+		next = "on"
+	}
+	st.spectrumMode.Set(next)
+	if st.setSvc != nil {
+		_ = st.setSvc.Set("spectrum", next)
+	}
+	_ = app
 }
 
 // visibleFrame 取当前显示器可用区域；无显示信息时退回 1440×900 虚拟桌面。

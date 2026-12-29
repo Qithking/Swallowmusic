@@ -48,5 +48,11 @@ func (s *Service) Int(key string, def int) int {
 // Set 写设置（R13 ① 即时保存）。
 func (s *Service) Set(key string, v any) error { return s.repo.Set(key, v) }
 
+// GetInto 读任意 JSON 结构（如 hotkeys 的 map[string]string）；键缺失/坏值返回 err。
+func (s *Service) GetInto(key string, out any) error { return s.repo.GetInto(key, out) }
+
+// Delete 清除单键（自定义项回落默认，R16 恢复默认）。
+func (s *Service) Delete(key string) error { return s.repo.Delete(key) }
+
 // Reset 恢复默认（R13 ③）。
 func (s *Service) Reset() error { return s.repo.ResetDefaults(Defaults()) }
