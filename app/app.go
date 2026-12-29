@@ -86,6 +86,7 @@ type state struct {
 	main     *desktop.Window
 	mini     *desktop.Window
 	lyric    *desktop.Window
+	list     *desktop.Window // 列表区域独立窗（磁吸分离态，03 #10）
 	settings *desktop.Window
 	hotkv    *desktop.HotKey
 
@@ -108,6 +109,7 @@ type state struct {
 	coverTrackID  int64                           // 封面已读的曲目
 	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
 	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
+	dockGroups    *core.Signal[[][]string]        // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
 	selID         *core.Signal[string]            // 列表选中行 id（工具条动作目标，R05）
 	sort          *core.Signal[storage.Sort]      // 列头排序（R01 ②，ui_state 持久化）
 	msg           *core.Signal[string]            // 窗内轻提示（工具条结果）
@@ -187,6 +189,22 @@ func App(app *core.Scope, st *state) {
 	st.keys = hotkey.New(runtime.GOOS == "darwin")
 	st.hkRecording = core.NewSignal(app, "")
 	st.hkMsg = core.NewSignal(app, "")
+	st.dockGroups = core.NewSignalFunc(app, defaultGroups(), func(a, b [][]string) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if len(a[i]) != len(b[i]) {
+				return false
+			}
+			for j := range a[i] {
+				if a[i][j] != b[i][j] {
+					return false
+				}
+			}
+		}
+		return true
+	})
 	st.selID = core.NewSignal(app, "")
 	st.sort = core.NewSignal(app, storage.Sort{})
 	st.msg = core.NewSignal(app, "")
@@ -294,10 +312,21 @@ func App(app *core.Scope, st *state) {
 		return desktop.WindowFrame{X: core.Points(x), Y: core.Points(y), Move: true, Width: w, Height: h}
 	}
 
+	// 磁吸组合恢复（03 #10）：主窗初始尺寸按 dockGroups 计算。
+	st.loadDock()
+	dk := st.dockGroups.GetUntracked()
+	initW, initH := core.Points(mainW), core.Points(mainH)
+	if !inMainGroup(dk, regionList) {
+		initH = soloNowH
+	}
+	if inMainGroup(dk, regionLyric) {
+		initW = dockedWideW
+	}
+
 	// V1+V2：无边框主窗 420×660，整窗接系统文件拖入。
 	st.main = desktop.OpenWindow(app, desktop.WindowOptions{
-		Title: "SwallowMusic", Width: mainW, Height: mainH,
-		Frame:       frame(mainX, mainY, mainW, mainH),
+		Title: "SwallowMusic", Width: initW, Height: initH,
+		Frame:       frame(mainX, mainY, initW, initH),
 		Key:         "main",
 		Transparent: true,
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
@@ -311,16 +340,21 @@ func App(app *core.Scope, st *state) {
 			case "quit":
 				app.ExitApp()
 			default:
-				st.main.Hide()
+				st.hideRegions() // 区域独立窗一并隐藏，播放继续（R11/03 #10）
 			}
 		})
 	}
 
-	// 歌词秀副窗（独立小窗 300×520，标题栏关闭钮只隐藏）。
+	// 歌词秀副窗（独立小窗 300×520，标题栏关闭钮只隐藏）；歌词并入主窗时初始隐藏。
+	lyricHidden := inMainGroup(dk, regionLyric)
+	if lyricHidden {
+		st.lyricOpen.Set(false)
+	}
 	st.lyric = desktop.OpenWindow(app, desktop.WindowOptions{
 		Title: "歌词秀", Width: lyricW, Height: lyricH,
 		Frame:       frame(lyricX, mainY, lyricW, lyricH),
 		Key:         "lyric",
+		Hidden:      lyricHidden,
 		Transparent: true,
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
 		Constraints: desktop.WindowConstraints{NoResize: true},
@@ -330,6 +364,25 @@ func App(app *core.Scope, st *state) {
 			c.Cancel()
 			st.lyric.Hide()
 			st.lyricOpen.Set(false)
+		})
+	}
+
+	// 列表区域独立窗（03 #10 分离态；默认磁吸在主窗 → 初始隐藏）。
+	listHidden := inMainGroup(dk, regionList)
+	st.list = desktop.OpenWindow(app, desktop.WindowOptions{
+		Title: "播放列表", Width: mainW, Height: soloListH,
+		Frame:       frame(mainX, mainY+float64(mainH)+16, mainW, soloListH),
+		Key:         "list",
+		Hidden:      listHidden,
+		Transparent: true,
+		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
+		Constraints: desktop.WindowConstraints{NoResize: true},
+	}, func(cx *core.Scope) core.Node { return listView(cx, st) })
+	if st.list != nil {
+		st.list.OnClosing(app, func(c *desktop.WindowClosing) {
+			c.Cancel()
+			st.list.Hide()
+			st.listOpen.Set(false) // 独立窗关闭=收起列表（F2 正交，03 #10）
 		})
 	}
 
@@ -364,12 +417,7 @@ func App(app *core.Scope, st *state) {
 			return []desktop.MenuItem{
 				{Label: "播放", Disabled: playing, OnSelect: func() { setPlaying(st, true) }},
 				{Label: "暂停", Disabled: !playing, OnSelect: func() { setPlaying(st, false) }},
-				{Label: "显示主界面", OnSelect: func() {
-					if st.main != nil {
-						st.main.Show()
-						st.main.Focus()
-					}
-				}},
+				{Label: "显示主界面", OnSelect: func() { st.showRegions() }},
 				{Label: "睡眠定时", Items: sleepMenu(st)},
 				{Separator: true},
 				{Label: "退出", Role: desktop.MenuQuit},
@@ -391,12 +439,7 @@ func App(app *core.Scope, st *state) {
 	})
 
 	// 程序坞图标点击（关到托盘后再点）唤回主窗。
-	desktop.OnReopen(app, func() {
-		if st.main != nil {
-			st.main.Show()
-			st.main.Focus()
-		}
-	})
+	desktop.OnReopen(app, func() { st.showRegions() })
 
 	// R18「打开方式」：路径入横幅（与拖拽同视觉）+ 走 intakeFiles 入库入队并起播。
 	desktop.OnOpenFiles(app, func(paths []string) {
@@ -515,14 +558,11 @@ func runHotkey(app *core.Scope, st *state, id string) {
 	case "h11":
 		cycleSpectrum(app, st)
 	case "h12":
-		st.listOpen.Set(!st.listOpen.GetUntracked())
+		st.setListOpen(!st.listOpen.GetUntracked())
 	case "h13":
 		st.searchRef.Focus() // 搜索框为 core.Input，Ref.Focus 可停靠
 	case "h14":
-		if st.main != nil {
-			st.main.Show()
-			st.main.Focus()
-		}
+		st.showRegions()
 	}
 }
 
@@ -580,14 +620,29 @@ func setPlaying(st *state, on bool) {
 func toggleLyric(cx *core.Scope, st *state) {
 	open := !st.lyricOpen.GetUntracked()
 	st.lyricOpen.Set(open)
+	// 磁吸态：歌词在主窗右列 → 钮=显隐组合内列（调窗口宽）；独立窗态走原逻辑。
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		st.applyDock()
+		return
+	}
 	if st.lyric == nil {
 		return
 	}
 	if open {
-		st.lyric.Show()
+		// 独立态：L=唤回小窗并重贴主窗右侧。
+		st.applyDock()
 	} else {
 		st.lyric.Hide()
 	}
+}
+
+// setListOpen 列表显隐（F2）：磁吸态改主窗高；独立态显隐小窗（03 #10 正交）。
+func (st *state) setListOpen(open bool) {
+	if st.listOpen.GetUntracked() == open {
+		return
+	}
+	st.listOpen.Set(open)
+	st.applyDock()
 }
 
 // showSettings 打开设置小窗并置前。

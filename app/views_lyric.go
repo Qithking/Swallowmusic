@@ -88,7 +88,7 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 							core.Text{Content: "跟随中", Style: core.Style{FontSize: 10, Color: core.RGB(cStateOk)}, MaxLines: 1},
 						},
 					},
-					barBtn("btnDockLyric", lucide.CircleDot(), nil),
+					barBtn("btnDockLyric", lucide.CircleDot(), func() { st.toggleDockRegion(regionLyric) }),
 					barBtn("btnLyricClose", lucide.X(), hideLyric),
 				},
 			},
