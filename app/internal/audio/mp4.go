@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"time"
 )
 
 // ErrNotMP4 不是含可解析音频轨的 MP4。
@@ -20,7 +21,8 @@ type MP4Audio struct {
 	SampleRate int
 	Channels   int
 	BitDepth   int
-	Config     []byte // AAC AudioSpecificConfig 或 ALAC magic cookie
+	Duration   time.Duration // mdhd 时长
+	Config     []byte        // AAC AudioSpecificConfig 或 ALAC magic cookie
 	Samples    []MP4Sample
 }
 
@@ -33,6 +35,7 @@ func ParseMP4Audio(f io.ReaderAt, size int64) (*MP4Audio, error) {
 	if m.out.SampleRate == 0 || len(m.out.Config) == 0 {
 		return nil, ErrNotMP4
 	}
+	m.out.Duration = time.Duration(m.trackDurationMS) * time.Millisecond
 	m.buildSamples()
 	if len(m.out.Samples) == 0 {
 		return nil, ErrNotMP4
@@ -41,12 +44,14 @@ func ParseMP4Audio(f io.ReaderAt, size int64) (*MP4Audio, error) {
 }
 
 type mp4State struct {
-	f         io.ReaderAt
-	out       MP4Audio
-	stsz      []int64
-	stco      []int64
-	stsc      []stscEntry
-	mdat, end int64
+	f               io.ReaderAt
+	out             MP4Audio
+	stsz            []int64
+	stco            []int64
+	stsc            []stscEntry
+	mdat, end       int64
+	timescale       int64
+	trackDurationMS int64
 }
 
 type stscEntry struct {
@@ -102,17 +107,27 @@ func (m *mp4State) walk(start, end int64) error {
 }
 
 func (m *mp4State) parseMdhd(body int64) {
+	// body 指向 fullbox 的 version 字节：ver(1)+flags(3)+creation+mod+timescale(4)+duration
 	b := make([]byte, 32)
 	if _, err := m.f.ReadAt(b, body); err != nil {
 		return
 	}
-	ver := b[4]
-	if ver == 1 {
-		m.out.SampleRate = m.out.SampleRate // timescale 在 version1 偏移不同，此处从 stsd 取采样率
+	if b[0] == 1 { // version 1：creation/mod 各 8 字节
+		m.timescale = int64(binary.BigEndian.Uint32(b[20:24]))
+		dur := int64(binary.BigEndian.Uint64(b[24:32]))
+		if m.timescale > 0 {
+			m.trackDurationMS = dur * 1000 / m.timescale
+		}
+		return
+	}
+	// version 0：creation(4)+mod(4) 后是 timescale(4)+duration(4)
+	m.timescale = int64(binary.BigEndian.Uint32(b[12:16]))
+	dur := int64(binary.BigEndian.Uint32(b[16:20]))
+	if m.timescale > 0 {
+		m.trackDurationMS = dur * 1000 / m.timescale
 	}
 }
 
-// parseStsd 读音频 sample description：采样率/声道/位深 + esds(ASC)/alac(cookie)。
 func (m *mp4State) parseStsd(body, boxEnd int64) {
 	hdr := make([]byte, 16)
 	if _, err := m.f.ReadAt(hdr, body); err != nil {

@@ -23,6 +23,8 @@ type StreamPlayer struct {
 	ended    atomic.Bool
 	volume   atomic.Uint32 // float32 位（0..1）
 	muted    atomic.Bool
+	baseF    atomic.Int64 // Seek 时的输出帧基，Position 从其差值算
+	baseD    atomic.Int64 // Seek 目标毫秒，Position = baseD + 差值
 }
 
 // NewStreamPlayer 建流式播放器并启动预取。
@@ -130,7 +132,14 @@ func (p *StreamPlayer) Pause() {
 func (p *StreamPlayer) Seek(d time.Duration) error {
 	p.ring.Reset()
 	p.ended.Store(false)
-	return p.dec.Seek(d)
+	if err := p.dec.Seek(d); err != nil {
+		return err
+	}
+	if f, _ := p.out.Position(); f >= 0 {
+		p.baseF.Store(f)
+	}
+	p.baseD.Store(d.Milliseconds())
+	return nil
 }
 
 // Ended 解码是否到末尾。
@@ -139,10 +148,12 @@ func (p *StreamPlayer) Ended() bool { return p.ended.Load() && p.ring.Available(
 // Position 已播放位置（取输出流帧数）。
 func (p *StreamPlayer) Position() time.Duration {
 	frames, _ := p.out.Position()
-	if p.dec.SampleRate() == 0 {
+	sr := p.dec.SampleRate()
+	if sr == 0 {
 		return 0
 	}
-	return time.Duration(frames) * time.Second / time.Duration(p.dec.SampleRate())
+	delta := time.Duration(max(0, frames-p.baseF.Load())) * time.Second / time.Duration(sr)
+	return time.Duration(p.baseD.Load())*time.Millisecond + delta
 }
 
 // Close 停止预取并释放输出。

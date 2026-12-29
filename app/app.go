@@ -72,6 +72,7 @@ type state struct {
 	query   *core.Signal[string]
 
 	lyricOpen *core.Signal[bool]
+	listOpen  *core.Signal[bool] // 列表面板显隐（R05/F2）
 
 	dropped  *core.Signal[[]string] // V2：拖入的音频路径
 	dropOver *core.Signal[bool]     // V2：拖入悬停态（遮罩显隐）
@@ -90,7 +91,7 @@ type state struct {
 	queue         *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
 	lyricLines    *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
 	lyricTrackID  int64                           // 已加载歌词的曲目 id
-	stream        *audio.StreamPlayer             // 流式播放（4-D.3）
+	stream        streamSink                      // 流式播放（4-D.3；接口化便于 headless 注入假流）
 	streamTrackID int64                           // 当前流对应曲目
 	coverData     []byte                          // 当前封面字节（R15）
 	coverTrackID  int64                           // 封面已读的曲目
@@ -154,6 +155,7 @@ func App(app *core.Scope, st *state) {
 	st.setGroup = core.NewSignal(app, "appearance")
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, true)
+	st.listOpen = core.NewSignal(app, true)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
 	st.dropOver = core.NewSignal(app, false)
 	st.lastCmd = core.NewSignal(app, "无")
@@ -425,6 +427,7 @@ func App(app *core.Scope, st *state) {
 	app.OnKey("space", func() { setPlaying(st, !st.playing.GetUntracked()) })
 	app.OnKey("m", func() { toggleMute(st) })
 	app.OnKey("l", func() { toggleLyric(app, st) })
+	app.OnKey("f2", func() { st.listOpen.Set(!st.listOpen.GetUntracked()) })
 	app.OnKey("arrowright", func() { seekBy(st, 5*time.Second) })
 	app.OnKey("arrowleft", func() { seekBy(st, -5*time.Second) })
 	app.OnKey("arrowup", func() { setVolumeBy(st, 5) })
@@ -659,13 +662,26 @@ func shortHome(p string) string {
 	return p
 }
 
+// streamSink 是 UI 层用到的流播放能力集（*audio.StreamPlayer 实现）。
+// headless 测试无 PCM 输出，用假流注入此接口测进度链路。
+type streamSink interface {
+	Play() error
+	Pause()
+	Seek(d time.Duration) error
+	Position() time.Duration
+	Ended() bool
+	SetVolume(v float32)
+	SetMuted(m bool)
+	Close()
+}
+
 // queueEqual 队列视图相等（长度 + 每项 ID/当前标记）。
 func queueEqual(a, b []fakeTrack) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].CurrentSong != b[i].CurrentSong {
+		if a[i] != b[i] { // 全字段值比较：显示字段变化必须触发重渲染（真机时长 0:00 教训）
 			return false
 		}
 	}
@@ -780,7 +796,11 @@ func (st *state) syncFromPlayer() {
 	st.mode.Set(modeIndex(st.ps.Mode()))
 	st.muted.Set(st.ps.Muted())
 	st.volume.Set(st.ps.Volume())
-	st.elapsed.Set(st.ps.Position())
+	if st.stream != nil { // 流式播放时位置以输出帧为准；ps.Position 只在假时钟路径推进
+		st.elapsed.Set(st.stream.Position())
+	} else {
+		st.elapsed.Set(st.ps.Position())
+	}
 	if t, ok := st.ps.Current(); ok {
 		st.title.Set(t.Title)
 		st.artist.Set(t.Artist)
@@ -863,18 +883,34 @@ func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 	lyricOpen := st.lyricOpen.GetUntracked()
 	empty := st.ps == nil || st.ps.Len() == 0
 	items := []core.MenuItem{
-		{Label: "切到音乐库", OnSelect: func() {}}, // 视图切换待 4-B
+		{Label: "切到音乐库", OnSelect: func() { st.libView.Set("library"); st.refreshQueue() }},
 		{Label: "歌词秀面板", Checkable: true, Checked: lyricOpen, OnSelect: func() { toggleLyric(cx, st) }},
 		{Label: "设置…", OnSelect: func() { showSettings(st) }},
 		{Separator: true},
-		{Label: "添加文件夹…", OnSelect: func() {}}, // 文件夹选择待 4-B
-		{Label: "重新扫描", OnSelect: func() {}},   // 扫描待 4-B
+		{Label: "添加文件夹…", OnSelect: func() {
+			if st.ls == nil {
+				return
+			}
+			cx.PickDirectories(core.PickDirectoriesOptions{Multiple: true, Title: "选择音乐文件夹"}, func(dirs []core.Directory, err error) {
+				for _, d := range dirs {
+					if d.Path == "" {
+						continue
+					}
+					if f, aerr := st.ls.AddFolder(d.Path); aerr == nil {
+						_ = st.ls.Rescan(f.ID)
+					}
+				}
+				st.reloadFolders()
+				st.refreshQueue()
+			})
+		}},
+		{Label: "重新扫描", OnSelect: func() { st.rescanAll() }},
 		{Label: "睡眠定时", Items: []core.MenuItem{ // R20 待 4-C
 			{Label: "15 分钟"}, {Label: "30 分钟"}, {Label: "45 分钟"},
 			{Label: "60 分钟"}, {Label: "90 分钟"}, {Separator: true}, {Label: "关闭"},
 		}},
 		{Separator: true},
-		{Label: "收起列表面板（F2）", OnSelect: func() {}}, // 收起待 4-B
+		{Label: "收起/展开列表面板（F2）", OnSelect: func() { st.listOpen.Set(!st.listOpen.GetUntracked()) }},
 		{Label: "打开 mini 面板", OnSelect: func() {
 			if st.mini != nil {
 				st.mini.Show()
@@ -959,18 +995,34 @@ func sleepMenu(st *state) []core.MenuItem {
 	return items
 }
 
-// seekBy 相对跳转（R16 方向键 seek / R03）。
-func seekBy(st *state, d time.Duration) {
+// seekTo 绝对跳转（R03 ②）：内核与流双写，UI 即时跟随。
+func seekTo(st *state, pos time.Duration) {
 	if st.ps == nil {
 		return
 	}
-	pos := st.ps.Position() + d
+	pos = max(0, min(pos, st.total.Get()))
 	_ = st.ps.Seek(pos)
 	if st.stream != nil {
 		_ = st.stream.Seek(pos)
 	}
 	st.syncFromPlayer()
 	publishNowPlaying(st.scope, st)
+}
+
+// seekPos 当前真实播放位置：流式以输出帧为准（ps.Position 假时钟路径才推进）。
+func seekPos(st *state) time.Duration {
+	if st.stream != nil {
+		return st.stream.Position()
+	}
+	return st.ps.Position()
+}
+
+// seekBy 相对跳转（R16 方向键 seek / R03）。
+func seekBy(st *state, d time.Duration) {
+	if st.ps == nil {
+		return
+	}
+	seekTo(st, seekPos(st)+d)
 }
 
 // setVolumeBy 相对调音量（R16 上下键 / R03 ③）。

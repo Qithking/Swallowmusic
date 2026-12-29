@@ -43,7 +43,9 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			statusHooks(st),
 			titleBar(cx, st),
 			panelNow(st),
-			panelList(cx, st),
+			core.Show{When: st.listOpen.Get, Then: func(c *core.Scope) core.Node {
+				return panelList(c, st)
+			}},
 			dropBanner(st),
 			dropOverlay(st.dropOver.Get),
 		},
@@ -157,7 +159,12 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 		Children: []core.Node{
 			tbBtn("btnSettings", lucide.Settings(), nil, nil, func(e core.PressEvent) { showMainMenu(cx, st, e.PagePosition) }),
-			tbBtn("btnPanelToggle", lucide.PanelBottomClose(), nil, nil, func(core.PressEvent) {}),
+			tbBtn("btnPanelToggle", nil, func() *core.SVG {
+				if st.listOpen.Get() {
+					return lucide.PanelBottomClose()
+				}
+				return lucide.PanelBottom()
+			}, st.listOpen.Get, func(core.PressEvent) { st.listOpen.Set(!st.listOpen.GetUntracked()) }),
 			tbBtn("btnLyricBar", nil, func() *core.SVG {
 				if st.lyricOpen.Get() {
 					return lucide.PanelRightClose()
@@ -666,7 +673,7 @@ func progRow(st *state) core.Node {
 		Children: []core.Node{
 			core.Text{TestID: "timeNow", ContentFunc: func() string { return clockText(st.elapsed.Get()) }, Style: mono10Text3()},
 			core.View{
-				TestID: "progress",
+				TestID: "progHit",
 				Ref:    &progRef,
 				OnPress: func(e core.PressEvent) {
 					if st.ps == nil {
@@ -675,35 +682,54 @@ func progRow(st *state) core.Node {
 					if b, ok := progRef.Bounds(); ok && b.Size.Width > 0 {
 						frac := float32(e.Position.X) / float32(b.Size.Width)
 						frac = max(0, min(1, frac))
-						_ = st.ps.Seek(time.Duration(float64(frac) * float64(st.ps.CurrentDuration())))
-						st.syncFromPlayer()
-						publishNowPlaying(st.scope, st)
+						seekTo(st, time.Duration(float64(frac)*float64(st.total.Get())))
+					}
+				},
+				OnPan: func(e core.PanEvent) {
+					if st.ps == nil {
+						return
+					}
+					if b, ok := progRef.Bounds(); ok && b.Size.Width > 0 {
+						frac := float32(e.Position.X) / float32(b.Size.Width)
+						frac = max(0, min(1, frac))
+						pos := time.Duration(float64(frac) * float64(st.total.Get()))
+						seekTo(st, pos)
+						st.elapsed.Set(pos)
 					}
 				},
 				Style: core.Style{
-					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(5), CornerRadius: 999,
-					Background: core.RGB(cSurface2), Overflow: core.Hidden,
-					Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(18),
+					Direction: core.Column, JustifyContent: core.JustifyCenter,
 				},
 				Children: []core.Node{
 					core.View{
-						TestID: "progressFill",
-						StyleFunc: func() core.Style {
-							total := float64(st.total.Get())
-							if total <= 0 {
-								total = float64(fakeTotal)
-							}
-							frac := float32(float64(st.elapsed.Get()) / total)
-							if frac < 0 {
-								frac = 0
-							}
-							if frac > 1 {
-								frac = 1
-							}
-							return core.Style{
-								Width: core.Pct(frac * 100), Height: core.Pt(5), CornerRadius: 999,
-								Gradients: accentFill(),
-							}
+						TestID: "progress",
+						Style: core.Style{
+							Height: core.Pt(5), CornerRadius: 999,
+							Background: core.RGB(cSurface2), Overflow: core.Hidden,
+							Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+						},
+						Children: []core.Node{
+							core.View{
+								TestID: "progressFill",
+								StyleFunc: func() core.Style {
+									total := float64(st.total.Get())
+									if total <= 0 {
+										total = float64(fakeTotal)
+									}
+									frac := float32(float64(st.elapsed.Get()) / total)
+									if frac < 0 {
+										frac = 0
+									}
+									if frac > 1 {
+										frac = 1
+									}
+									return core.Style{
+										Width: core.Pct(frac * 100), Height: core.Pt(5), CornerRadius: 999,
+										Gradients: accentFill(),
+									}
+								},
+							},
 						},
 					},
 				},
