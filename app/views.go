@@ -130,8 +130,20 @@ func listView(cx *core.Scope, st *state) core.Node {
 					core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
 					core.View{Style: core.Style{FlexGrow: 1}},
 					base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
-						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
-						Children: []core.Node{core.Icon{SVG: lucide.Magnet(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
+						StyleFunc: func() core.Style {
+							s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
+							if dockedState(st.dockGroups.Get(), regionList) {
+								s.Background = colAccentSoft()
+							}
+							return s
+						},
+						Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
+							c := core.RGB(cIcon)
+							if dockedState(st.dockGroups.Get(), regionList) {
+								c = core.RGB(cAccentHi)
+							}
+							return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+						}}}},
 					base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
 						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
 						Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},

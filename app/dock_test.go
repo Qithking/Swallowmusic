@@ -2,8 +2,10 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"swallowmusic/internal/storage"
@@ -41,6 +43,38 @@ func TestDockNormGroups(t *testing.T) {
 	e := normGroups(nil)
 	if len(e) != 1 || len(e[0]) != 1 || e[0][0] != regionNow {
 		t.Fatalf("空归一异常：%v", e)
+	}
+}
+
+// 磁吸规则修正（2026-12-29 用户口径）：歌词只吸附「列表」——
+// lyric 与 now 同组而 list 不在该组 = 非法，归一时把 lyric 摘出为独立组；
+// [list,lyric] 并排组合合法且统一规范为左列表右歌词的稳定序。
+func TestDockNormGroupsLyricNeedsList(t *testing.T) {
+	// 非法：now+lyric 一组、list 独立 → lyric 摘出
+	g := normGroups([][]string{{regionNow, regionLyric}, {regionList}})
+	if inMainGroup(g, regionLyric) {
+		t.Fatalf("lyric 不得脱离 list 单独并入 now 组：%v", g)
+	}
+	if !inMainGroup(g, regionNow) || groupOf(g, regionList) == 0 && len(g[0]) > 1 {
+		t.Fatalf("now/list 归属应保持：%v", g)
+	}
+	if groupOf(g, regionLyric) < 0 {
+		t.Fatalf("lyric 不得丢失：%v", g)
+	}
+	// 合法并排：[now] + [list,lyric]
+	p := normGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	if len(p) != 2 || len(p[1]) != 2 || p[1][0] != regionList || p[1][1] != regionLyric {
+		t.Fatalf("并排组应保留且左列表右歌词：%v", p)
+	}
+	// 乱序输入也收敛为 list→lyric
+	q := normGroups([][]string{{regionNow}, {regionLyric, regionList}})
+	if len(q) != 2 || q[1][0] != regionList || q[1][1] != regionLyric {
+		t.Fatalf("并排组应规范为 list→lyric：%v", q)
+	}
+	// 全合并仍合法
+	a := normGroups([][]string{{regionNow, regionList, regionLyric}})
+	if len(a) != 1 || len(a[0]) != 3 {
+		t.Fatalf("三区全合并合法：%v", a)
 	}
 }
 
@@ -143,20 +177,307 @@ func TestDockRegions(t *testing.T) {
 		t.Fatalf("dockGroups 应持久化为 3 组：%v err=%v", saved, err)
 	}
 
-	// 歌词钮：独立态点 btnDockLyric → 并入主窗右列。
+	// 用户规则（2026-12-29）：三区全独立时歌词不得单独吸播放窗——
+	// 点 lyric 钮应并入**列表窗组合**；播放+列表同组时才并主窗。
 	st.toggleDockRegion(regionLyric)
 	app.Settle()
-	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatal("lyric 钮应并入播放组合")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("now/list 分离时 lyric 不应并入主窗")
 	}
-	if w0, _ := rootSize(win); w0 != dockedWideW {
-		t.Fatalf("并入后主窗应 720 宽，得 %v", w0)
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("lyric 应并入列表窗组合：%v", st.dockGroups.GetUntracked())
 	}
 	// 再点分离
 	st.toggleDockRegion(regionLyric)
 	app.Settle()
-	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || inLyricListGroup(st.dockGroups.GetUntracked()) {
 		t.Fatal("再点应分离回独立窗")
+	}
+}
+
+// 吸附规则（2026-12-29 用户口径，拖拽路径）：
+// · 列表独立窗 → 只吸主窗（并排组拖任一侧视同整组）；
+// · 歌词独立窗 → 列表在主窗时吸主窗；列表独立时吸列表窗成并排组；
+// · 歌词不得脱离列表单独吸主窗。
+func TestDockSnapRulesDrag(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	dragNear := func(key, targetKey string) {
+		mf := st.currentFrame(targetKey)
+		f := desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+		st.frames[key] = f
+		st.snapRelease(key)
+	}
+
+	// 全独立：歌词拖到列表窗右缘 → 并排组 [list,lyric]
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	dragNear("lyric", "list")
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("歌词拖近独立列表窗应成并排组：%v", st.dockGroups.GetUntracked())
+	}
+	// 并排组拖列表近主窗 → 整组并入主窗
+	mf := st.currentFrame("main")
+	f := desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 20, Y: mf.Y, Width: mainW, Height: soloListH}
+	st.frames["list"] = f
+	st.snapRelease("list")
+	if len(st.dockGroups.GetUntracked()) != 1 {
+		t.Fatalf("并排组拖列表近主窗应整组并入：%v", st.dockGroups.GetUntracked())
+	}
+	// 回全独立；并排后拖歌词近主窗 → 同样整组并入
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	dragNear("lyric", "list")
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 20, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.snapRelease("lyric")
+	if len(st.dockGroups.GetUntracked()) != 1 {
+		t.Fatalf("并排组拖歌词近主窗应整组并入：%v", st.dockGroups.GetUntracked())
+	}
+	// 全独立：歌词拖到主窗边 → 不得吸（列表不在主窗）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.snapRelease("lyric")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("now/list 分离时歌词不得单独吸主窗")
+	}
+	// 默认态（列表在主窗）：歌词拖到主窗边 → 吸主窗成 a 态
+	st.setGroups(defaultGroups())
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.snapRelease("lyric")
+	if len(st.dockGroups.GetUntracked()) != 1 || !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("列表在主窗时歌词应吸主窗：%v", st.dockGroups.GetUntracked())
+	}
+}
+
+// 按钮矩阵（与拖拽同规）：磁吸钮/分离钮按当前组合切换语义。
+func TestDockButtonMatrix(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	// 全独立 → 点歌词钮 → 并排组；再点 → 分离
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	st.toggleDockRegion(regionLyric)
+	app.Settle()
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("全独立点歌词钮应吸列表成并排：%v", st.dockGroups.GetUntracked())
+	}
+	st.toggleDockRegion(regionLyric)
+	app.Settle()
+	if inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("并排态点歌词钮应分离：%v", st.dockGroups.GetUntracked())
+	}
+	// 并排态点列表钮 → 拆出列表回全独立
+	st.toggleDockRegion(regionLyric) // 再成并排
+	app.Settle()
+	st.toggleDockRegion(regionList)
+	app.Settle()
+	if inLyricListGroup(st.dockGroups.GetUntracked()) || inMainGroup(st.dockGroups.GetUntracked(), regionList) {
+		t.Fatalf("并排态点列表钮应拆出列表：%v", st.dockGroups.GetUntracked())
+	}
+	// 全独立 → 点列表钮 → 并入主窗（默认态）
+	st.toggleDockRegion(regionList)
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("全独立点列表钮应并入主窗：%v", st.dockGroups.GetUntracked())
+	}
+	// 全合并 → 点列表分离钮 → 拆出列表（歌词随之回独立）
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	app.Settle()
+	st.toggleDockRegion(regionList)
+	app.Settle()
+	if inMainGroup(st.dockGroups.GetUntracked(), regionList) || inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("全合并拆列表后 list/lyric 均不应留主窗：%v", st.dockGroups.GetUntracked())
+	}
+	// 全合并 → 点歌词分离钮 → 歌词独立、播放+列表保留
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	app.Settle()
+	st.toggleDockRegion(regionLyric)
+	app.Settle()
+	g := st.dockGroups.GetUntracked()
+	if inMainGroup(g, regionLyric) || !inMainGroup(g, regionList) {
+		t.Fatalf("全合并拆歌词应回默认态：%v", g)
+	}
+}
+
+// 四形态几何（用户规则 2026-12-29）：
+// · e 全独立 / d 并排：主窗 420×196；列表窗在主窗下方 sepGap(90)；
+//
+//	歌词窗贴列表窗右侧 dockGap(10)（e↔d 几何一致，窗口零挪动，仅逻辑成组）；
+//
+// · b 默认（播放+列表）：主窗 420×660；歌词窗贴主窗右侧 sepGap；
+// · a 全合并：主窗 720×660。
+func TestDockLayoutForms(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	checkSoloWithPair := func(tag string) {
+		mf := st.currentFrame("main")
+		if mf.Width != mainW || mf.Height != soloNowH {
+			t.Fatalf("%s 主窗应 420×196，得 %v×%v", tag, mf.Width, mf.Height)
+		}
+		lf := st.currentFrame("list")
+		if lf.X != mf.X || lf.Y != mf.Y+soloNowH+sepGap || lf.Width != mainW || lf.Height != soloListH {
+			t.Fatalf("%s 列表窗应在主窗下方 90：%+v（主 %+v）", tag, lf, mf)
+		}
+		yf := st.currentFrame("lyric")
+		if yf.X != lf.X+mainW+dockGap || yf.Y != lf.Y || yf.Width != lyricW || yf.Height != lyricH {
+			t.Fatalf("%s 歌词窗应贴列表窗右侧 10：%+v（列 %+v）", tag, yf, lf)
+		}
+	}
+
+	// e 全独立
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	checkSoloWithPair("全独立")
+	// d 并排（几何不变）
+	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	app.Settle()
+	checkSoloWithPair("并排")
+	// b 默认
+	st.setGroups(defaultGroups())
+	app.Settle()
+	mf := st.currentFrame("main")
+	if mf.Width != mainW || mf.Height != mainH {
+		t.Fatalf("默认主窗应 420×660，得 %v×%v", mf.Width, mf.Height)
+	}
+	yf := st.currentFrame("lyric")
+	if yf.X != mf.X+mf.Width+sepGap || yf.Y != mf.Y || yf.Width != lyricW || yf.Height != lyricH {
+		t.Fatalf("默认歌词窗应贴主窗右侧 90：%+v（主 %+v）", yf, mf)
+	}
+	// a 全合并
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	app.Settle()
+	mf = st.currentFrame("main")
+	if mf.Width != dockedWideW || mf.Height != mainH {
+		t.Fatalf("全合并主窗应 720×660，得 %v×%v", mf.Width, mf.Height)
+	}
+}
+
+// 并排组拖远自动拆组（用户规则 2026-12-29）：[list,lyric] 双窗被原生拖开
+// 间距超过 detachDist 松手后解散为全独立；贴靠不动或拖近未达吸附阈值则保持。
+func TestDockPairAutoDetach(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	app.Settle()
+	time.Sleep(1100 * time.Millisecond) // 过应用摆位免疫窗
+	yf := st.currentFrame("lyric")
+
+	// 反例一：贴靠不动 → 保持并排
+	st.dockWatchTick()
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatal("贴靠状态不应拆组")
+	}
+
+	// 反例二：拖近但未达吸附（gap 30）→ 不吸不拆
+	near := yf
+	near.X += 20 // 距列表右缘 10+20=30 > snapDist(24)
+	st.frames["lyric"] = near
+	st.dockWatchTick()
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("拖近未达吸附应保持并排：%v", st.dockGroups.GetUntracked())
+	}
+
+	// 拖远 120 → 松手拆组
+	far := yf
+	far.X += 120
+	st.frames["lyric"] = far
+	st.dockWatchTick() // moving 拍
+	st.dockWatchTick()
+	st.dockWatchTick() // 连续两拍静止
+	if inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("拖远应自动拆组：%v", st.dockGroups.GetUntracked())
+	}
+	g := st.dockGroups.GetUntracked()
+	if groupOf(g, regionList) < 0 || groupOf(g, regionLyric) < 0 || len(g) != 3 {
+		t.Fatalf("拆组后应为三区各自独立：%v", g)
+	}
+}
+
+// 并排双窗分离钮 E2E（用户规则 2026-12-29）：d 态下 list/lyric 独立窗标题栏磁吸钮
+// 点击均拆回全独立；e 态点歌词钮吸列表成并排；主窗 btnDockNow d→a→e。
+func TestDockPairButtonsE2E(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	surfaceOf := func(rootID string) *nsgotest.Surface {
+		for _, s := range app.Surfaces() {
+			if findID(s, rootID) != nil {
+				return s
+			}
+		}
+		return nil
+	}
+
+	// d 态：点列表窗磁吸钮 → 拆出列表
+	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	app.Settle()
+	if ls := surfaceOf("list-root"); ls == nil {
+		t.Fatal("并排态列表窗应可见")
+	} else {
+		ls.Press("id:btnDockListWin")
+		app.Settle()
+	}
+	if inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("点列表窗钮应拆出列表：%v", st.dockGroups.GetUntracked())
+	}
+
+	// d 态：点歌词窗磁吸钮 → 拆出歌词
+	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	app.Settle()
+	if ys := surfaceOf("lyric-root"); ys == nil {
+		t.Fatal("并排态歌词窗应可见")
+	} else {
+		ys.Press("id:btnDockLyric")
+		app.Settle()
+	}
+	if inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("点歌词窗钮应拆出歌词：%v", st.dockGroups.GetUntracked())
+	}
+
+	// e 态：点歌词窗钮 → 吸列表成并排
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	if ys := surfaceOf("lyric-root"); ys != nil {
+		ys.Press("id:btnDockLyric")
+		app.Settle()
+	}
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("e 态点歌词钮应吸列表：%v", st.dockGroups.GetUntracked())
+	}
+
+	// 主窗 btnDockNow：d → a（全合并）→ e（全独立）
+	win.Press("id:btnDockNow")
+	app.Settle()
+	if len(st.dockGroups.GetUntracked()) != 1 {
+		t.Fatalf("d 态主窗钮应全合并：%v", st.dockGroups.GetUntracked())
+	}
+	win.Press("id:btnDockNow")
+	app.Settle()
+	if len(st.dockGroups.GetUntracked()) != 3 {
+		t.Fatalf("a 态主窗钮应全分离：%v", st.dockGroups.GetUntracked())
 	}
 }
 
@@ -195,4 +516,178 @@ func findID(s *nsgotest.Surface, id string) *nsgotest.View {
 		return vs[0]
 	}
 	return nil
+}
+
+// 吸附纯函数（原型 SNAP=24 / OVERLAP=56 口径）。
+func TestComputeSnap(t *testing.T) {
+	m := desktop.WindowFrame{X: 100, Y: 100, Width: 420, Height: 660}
+	// 右缘外 20px、垂直重叠 520 → 命中 right
+	if s, ok := computeSnap(desktop.WindowFrame{X: 540, Y: 120}, m, 300, 520); !ok || s.Edge != "right" {
+		t.Fatalf("右缘 20px 应命中 right：%+v ok=%v", s, ok)
+	}
+	// 右缘外 30px（>SNAP）→ 不命中
+	if _, ok := computeSnap(desktop.WindowFrame{X: 550, Y: 120}, m, 300, 520); ok {
+		t.Fatal("30px 超出吸附阈值不应命中")
+	}
+	// 距离够近但垂直重叠不足 56 → 不命中（主窗底 760，被拖顶 710 → 重叠 50）
+	if _, ok := computeSnap(desktop.WindowFrame{X: 540, Y: 710}, m, 300, 520); ok {
+		t.Fatal("重叠不足不应命中")
+	}
+	// 下方 20px、水平重叠 300 → bottom
+	if s, ok := computeSnap(desktop.WindowFrame{X: 200, Y: 780}, m, 420, 520); !ok || s.Edge != "bottom" {
+		t.Fatalf("下缘应命中 bottom：%+v ok=%v", s, ok)
+	}
+	// 左侧命中（右缘 -210+300=90，距主窗左缘 100 差 10px）
+	if s, ok := computeSnap(desktop.WindowFrame{X: -210, Y: 150}, m, 300, 520); !ok || s.Edge != "left" {
+		t.Fatalf("左缘应命中 left：%+v ok=%v", s, ok)
+	}
+	// 上方命中（底边 80，距主窗顶 100 差 20px，水平重叠 320）
+	if s, ok := computeSnap(desktop.WindowFrame{X: 120, Y: -440}, m, 420, 520); !ok || s.Edge != "top" {
+		t.Fatalf("上缘应命中 top：%+v ok=%v", s, ok)
+	}
+}
+
+// 拖窗磁吸 E2E（方案 B 接管拖拽）：分离歌词窗 → pan 靠近主窗右缘 → 指示线 + 松手并入。
+func TestDockDragSnap(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	time.Sleep(1100 * time.Millisecond) // 过启动校准的应用摆位免疫窗
+	mf := st.currentFrame("main")
+	lf := st.currentFrame("lyric")
+
+	// 模拟原生拖拽（headless 无系统拖窗，直接改平台几何）：左移到贴主窗右缘 gap=20。
+	dragTo := core.Point{X: mf.X + mainW + 20 - lf.X, Y: 0}
+	steps := []core.Point{{X: dragTo.X * 0.4, Y: 0}, {X: dragTo.X * 0.8, Y: 0}, dragTo}
+	for _, s := range steps {
+		f := st.currentFrame("lyric")
+		f.X, f.Y = lf.X+s.X, lf.Y+s.Y
+		st.frames["lyric"] = f
+		st.dockWatchTick() // moving 拍
+	}
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("移动过程中不得判定（释放才判，用户口径）")
+	}
+	// 静止两拍 ≈ 松手 → 判定并入
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("拖近松手应磁吸并入：%v", st.dockGroups.GetUntracked())
+	}
+	if w0, _ := rootSize(win); w0 != dockedWideW {
+		t.Fatalf("并入后主窗应 720 宽，得 %v", w0)
+	}
+
+	// 反例：向右远离拖 → 松手不并入，保持位置
+	st.toggleDockRegion(regionLyric)
+	app.Settle()
+	lf2 := st.currentFrame("lyric")
+	f2 := lf2
+	f2.X += 240
+	st.frames["lyric"] = f2
+	st.dockWatchTick()
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("向右远离拖拽不应并入")
+	}
+	if nf := st.currentFrame("lyric"); nf.X < lf2.X+200 {
+		t.Fatalf("远离拖后应停在释放位：%+v → %+v", lf2, nf)
+	}
+}
+
+// 用户规则回归（2026-12-29 真机反馈）：
+// ① 分离摆位 90px 明显远离；② 拖列表窗不得带动歌词窗并入；
+// ③ 播放与列表不同组时，拖歌词到主窗边不得吸附。
+func TestDockUserRules(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	// ① 分离列表：独立窗应位于主窗下方 sepGap(90) 处，而非紧贴。
+	st.toggleDockRegion(regionList)
+	app.Settle()
+	time.Sleep(1100 * time.Millisecond) // 过应用摆位免疫窗（markAppMove 1s）
+	mf := st.currentFrame("main")
+	lf := st.currentFrame("list")
+	if gap := lf.Y - (mf.Y + mf.Height); gap != sepGap {
+		t.Fatalf("分离摆位间距应 %v，得 %v", sepGap, gap)
+	}
+
+	// ② 把列表窗拖到主窗右侧 gap20 → 松手并入主窗，歌词窗不受牵连。
+	yfBefore := st.currentFrame("lyric")
+	_ = lf
+	lf0 := st.currentFrame("list")
+	targetX := core.Points(mf.X + mf.Width + 20 - lf0.X) // 使列表左缘距主窗右缘 20
+	mfNow := st.currentFrame("main")
+	for i := 1; i <= 3; i++ {
+		f := st.currentFrame("list")
+		f.X = lf0.X + targetX*core.Points(i)/3
+		f.Y = lf0.Y + (mfNow.Y+40-lf0.Y)*core.Points(i)/3 // 上移保证垂直重叠
+		st.frames["list"] = f
+		st.dockWatchTick()
+	}
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) {
+		t.Fatalf("列表拖近主窗松手应并入：%v", st.dockGroups.GetUntracked())
+	}
+	if yf := st.currentFrame("lyric"); yf != yfBefore {
+		// 歌词随组合群重摆位是允许的（applyDock），但组划分里不得出现 lyric
+		if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || inLyricListGroup(st.dockGroups.GetUntracked()) {
+			t.Fatalf("列表并入不得带动歌词并入：%v", st.dockGroups.GetUntracked())
+		}
+	}
+
+	// ③ 播放+列表同主窗、歌词独立：把歌词拖到主窗边 → 允许并主窗。
+	st.toggleDockRegion(regionLyric) // 歌词先回独立（若已并）
+	app.Settle()
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		// 上一步已并主窗则此步为分离
+	} else {
+		// 拖近主窗右缘
+		mf2 := st.currentFrame("main")
+		lf2 := st.currentFrame("lyric")
+		lf2.X = mf2.X + mf2.Width + 20
+		st.frames["lyric"] = lf2
+		st.dockWatchTick()
+		st.dockWatchTick()
+		st.dockWatchTick()
+		if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+			t.Fatalf("播放+列表同组时歌词拖近应可并入主窗：%v", st.dockGroups.GetUntracked())
+		}
+	}
+
+	// ③b 全独立：歌词拖到主窗边 → 不得吸附（用户规则），拖到列表窗边 → 吸附列表组合。
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	app.Settle()
+	time.Sleep(1100 * time.Millisecond) // 过应用摆位免疫窗
+	mf3 := st.currentFrame("main")
+	yf3 := st.currentFrame("lyric")
+	yf3.X = mf3.X + mainW + 10
+	st.frames["lyric"] = yf3
+	st.dockWatchTick()
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if groupOf(st.dockGroups.GetUntracked(), regionLyric) == 0 && len(st.dockGroups.GetUntracked()[0]) > 1 {
+		t.Fatal("now/list 分离时歌词不得吸主窗")
+	}
+	lf3 := st.currentFrame("list")
+	yf4 := st.currentFrame("lyric")
+	yf4.X = lf3.X + mainW + 10
+	yf4.Y = lf3.Y + 10
+	st.frames["lyric"] = yf4
+	st.dockWatchTick()
+	st.dockWatchTick()
+	st.dockWatchTick()
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("歌词拖近独立列表窗应并入列表组合：%v", st.dockGroups.GetUntracked())
+	}
+	// 歌词并入列表组合 = 双窗并排：组划分为 [now]+[list,lyric]（窗口几何断言见 TestDockLayoutForms）
+	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("歌词吸附后应为并排组：%v", st.dockGroups.GetUntracked())
+	}
 }

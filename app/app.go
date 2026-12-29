@@ -110,17 +110,24 @@ type state struct {
 	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
 	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
 	dockGroups    *core.Signal[[][]string]        // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
-	selID         *core.Signal[string]            // 列表选中行 id（工具条动作目标，R05）
-	sort          *core.Signal[storage.Sort]      // 列头排序（R01 ②，ui_state 持久化）
-	msg           *core.Signal[string]            // 窗内轻提示（工具条结果）
-	msgSeq        int                             // 提示去重复位计数
-	confirmClear  *core.Signal[bool]              // 清空队列确认弹窗开关（R05 ③）
-	setSvc        *settings.Service               // 设置读写（R13）
-	spectrumMode  *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
-	zebra         *core.Signal[bool]              // 交替行纹（R13）
-	setGroup      *core.Signal[string]
-	sleep         *sleep.Timer // 睡眠定时（R20）
-	folders       *core.Signal[[]storage.Folder]
+	frames        map[string]desktop.WindowFrame  // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
+	watching      map[string]bool                 // 区域窗拖拽跟踪态（原生拖+静止检测）
+	stillCount    map[string]int                  // 连续静止轮数（≥2≈松手）
+	lastSeen      map[string]desktop.WindowFrame  // 观察上一拍几何
+	ignoreUntil   map[string]time.Time            // 应用自挪窗免疫窗（观察器不判，防自吸）
+	dragKey       string                          // 兼容保留（接管拖拽已废）
+
+	selID        *core.Signal[string]       // 列表选中行 id（工具条动作目标，R05）
+	sort         *core.Signal[storage.Sort] // 列头排序（R01 ②，ui_state 持久化）
+	msg          *core.Signal[string]       // 窗内轻提示（工具条结果）
+	msgSeq       int                        // 提示去重复位计数
+	confirmClear *core.Signal[bool]         // 清空队列确认弹窗开关（R05 ③）
+	setSvc       *settings.Service          // 设置读写（R13）
+	spectrumMode *core.Signal[string]       // 频谱：on/play/off（R13，控绘制）
+	zebra        *core.Signal[bool]         // 交替行纹（R13）
+	setGroup     *core.Signal[string]
+	sleep        *sleep.Timer // 睡眠定时（R20）
+	folders      *core.Signal[[]storage.Folder]
 
 	dataDir string // 建库目录；空则取 storage.AppDataDir()（测试注入临时目录）
 }
@@ -332,6 +339,7 @@ func App(app *core.Scope, st *state) {
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
 		Constraints: desktop.WindowConstraints{NoResize: true},
 	}, func(cx *core.Scope) core.Node { return mainView(cx, st) })
+	st.applyFrame("main", frame(mainX, mainY, initW, initH))
 	if st.main != nil {
 		// 关闭行为口径（R11）：点关闭只隐藏，进程留在菜单栏。
 		st.main.OnClosing(app, func(c *desktop.WindowClosing) {
@@ -359,6 +367,7 @@ func App(app *core.Scope, st *state) {
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
 		Constraints: desktop.WindowConstraints{NoResize: true},
 	}, func(cx *core.Scope) core.Node { return lyricView(cx, st) })
+	st.applyFrame("lyric", frame(lyricX, mainY, lyricW, lyricH))
 	if st.lyric != nil {
 		st.lyric.OnClosing(app, func(c *desktop.WindowClosing) {
 			c.Cancel()
@@ -378,6 +387,7 @@ func App(app *core.Scope, st *state) {
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
 		Constraints: desktop.WindowConstraints{NoResize: true},
 	}, func(cx *core.Scope) core.Node { return listView(cx, st) })
+	st.applyFrame("list", frame(mainX, mainY+float64(mainH)+16, mainW, soloListH))
 	if st.list != nil {
 		st.list.OnClosing(app, func(c *desktop.WindowClosing) {
 			c.Cancel()
@@ -405,6 +415,11 @@ func App(app *core.Scope, st *state) {
 		Width: miniW, Height: miniH, HideOnBlur: true, Transparent: true,
 		Frame: frame(miniX, oy+8, miniW, miniH),
 	}, func(cx *core.Scope) core.Node { return miniView(cx, st) })
+
+	// 启动即按磁吸组合校准三窗几何（app.go 初始帧为近似值）。
+	st.applyDock()
+	// 原生拖窗 + 静止检测的磁吸观察（03 #10：区域窗拖近主窗松手并入）。
+	st.startDockWatch()
 
 	// V3：菜单栏托盘。左键弹 mini 面板，右键出菜单。
 	desktop.NewTray(app, desktop.TrayOptions{
