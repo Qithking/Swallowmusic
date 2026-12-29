@@ -16,13 +16,22 @@ type StreamOptions struct {
 	Latency time.Duration // 缓冲时长提示（由设置缓冲帧数换算）
 }
 
+// audioSink StreamPlayer 用到的输出流能力集（接口化便于 headless 注入假流；
+// *core.AudioOutput 原生实现。4-D.5 边界帧回调/回滚回归依赖此 seam，同 4-D.8 streamSink 思路）。
+type audioSink interface {
+	Start() error
+	Pause()
+	Close()
+	Position() (int64, time.Time)
+}
+
 // StreamPlayer 流式播放：Decoder → 环形缓冲 → NSGo audio.Output（方案 A，R03/R06）。
 // 预取 goroutine 写 ring，音频线程 render 读，互不阻塞。
 type StreamPlayer struct {
 	decMu sync.Mutex // 保护 dec：prefetch 读、Seek 定位、gapless 换轨串行
 	dec   Decoder
 	ring  *Ring
-	out   *core.AudioOutput
+	out   audioSink // *core.AudioOutput；接口化便于 headless 注入假流（4-D.5 seam）
 
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -103,7 +112,7 @@ func (p *StreamPlayer) render(buf []float32) int {
 			}
 		}
 	}
-	return n
+	return n / max(1, p.Channels())
 }
 
 // SetVolume 设音量 0..1（R03 ③）。
@@ -174,9 +183,6 @@ func (p *StreamPlayer) tryAdvance() bool {
 	old := p.dec
 	p.dec = dec
 	p.decMu.Unlock()
-	if old != nil && old != dec {
-		_ = old.Close()
-	}
 	ch := max(1, p.Channels())
 	frames := p.decoded.Swap(0) / int64(ch)
 	oldBits := p.bits.Load()
@@ -197,6 +203,8 @@ func (p *StreamPlayer) tryAdvance() bool {
 		}
 		return true
 	}
+	// 有真实输出流：old 不在此关闭——它转入 retired，关闭点 = firePending（输出播过
+	// 边界帧）。否则 ring 里旧曲尾帧若需回滚（rollbackPending），解码器已死。
 	p.advMu.Lock()
 	if p.retired != nil {
 		_ = p.retired.Close() // 极短曲连续换轨的兜底
