@@ -26,7 +26,7 @@ const (
 
 // 独立/组合窗口尺寸（合并主窗沿用 420×660；播放区独高=34 标题栏+146 面板+边距）。
 const (
-	soloNowH    = 196
+	soloNowH    = 182
 	soloListH   = 520
 	dockedWideW = mainW + lyricW // 歌词并入的右列组合总宽 720
 )

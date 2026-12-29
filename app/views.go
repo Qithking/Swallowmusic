@@ -81,10 +81,9 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			}, Then: func(c *core.Scope) core.Node {
 				return lyricColumn(st)
 			}},
-			dropBanner(st),
-			dropOverlay(st.dropOver.Get),
-			msgNotify(st),
-			clearConfirmDialog(cx, st),
+		dropBanner(st),
+		dropOverlay(st.dropOver.Get),
+		clearConfirmDialog(cx, st),
 		},
 	}
 }
