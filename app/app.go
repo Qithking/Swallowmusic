@@ -359,15 +359,14 @@ func App(app *core.Scope, st *state) {
 	}
 
 	// 歌词秀副窗（独立小窗 300×520，标题栏关闭钮只隐藏）；歌词并入主窗时初始隐藏。
-	lyricHidden := inMainGroup(dk, regionLyric)
-	if lyricHidden {
-		st.lyricOpen.Set(false)
-	}
+	lyricShown := inMainGroup(dk, regionLyric) || inLyricListGroup(dk)
+	st.lyricOpen.Set(lyricShown)
+	lyricWinHidden := !lyricShown || inMainGroup(dk, regionLyric) || inLyricListGroup(dk)
 	st.lyric = desktop.OpenWindow(app, desktop.WindowOptions{
 		Title: "歌词秀", Width: lyricW, Height: lyricH,
 		Frame:       frame(lyricX, mainY, lyricW, lyricH),
 		Key:         "lyric",
-		Hidden:      lyricHidden,
+		Hidden:      lyricWinHidden,
 		Transparent: true,
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
 		Constraints: desktop.WindowConstraints{NoResize: true},
@@ -397,7 +396,7 @@ func App(app *core.Scope, st *state) {
 		st.list.OnClosing(app, func(c *desktop.WindowClosing) {
 			c.Cancel()
 			st.list.Hide()
-			st.listOpen.Set(false) // 独立窗关闭=收起列表（F2 正交，03 #10）
+			st.setListOpen(false) // 独立窗关闭=收起列表（F2 正交，03 #10）
 		})
 	}
 
@@ -639,26 +638,20 @@ func setPlaying(st *state, on bool) {
 // toggleLyric 显示/隐藏歌词秀副窗并同步标题栏按钮态。
 func toggleLyric(cx *core.Scope, st *state) {
 	open := !st.lyricOpen.GetUntracked()
+	g := st.dockGroups.GetUntracked()
 	st.lyricOpen.Set(open)
-	// 磁吸态：歌词在主窗右列 → 钮=显隐组合内列（调窗口宽）；独立窗态走原逻辑。
-	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		st.applyDock()
-		return
+	if !open && (inMainGroup(g, regionLyric) || inLyricListGroup(g)) {
+		st.detachRegion(regionLyric)
 	}
-	if st.lyric == nil {
-		return
-	}
-	if open {
-		// 独立态：L=唤回小窗并重贴主窗右侧。
-		st.applyDock()
-	} else {
-		st.lyric.Hide()
-	}
+	st.applyDock()
 }
 
-// setListOpen 列表显隐（F2）：磁吸态改主窗高；独立态显隐小窗（03 #10 正交）。
+// setListOpen 列表显隐（F2）：只改列表显隐，不主动磁吸；歌词不得脱离可见列表裸贴主窗（03 #21）。
 func (st *state) setListOpen(open bool) {
-	if st.listOpen.GetUntracked() == open {
+	if !open && inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		st.lyricOpen.Set(true)
+		st.detachRegion(regionLyric)
+	} else if st.listOpen.GetUntracked() == open {
 		return
 	}
 	st.listOpen.Set(open)
@@ -1361,7 +1354,7 @@ func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 			{Label: "60 分钟"}, {Label: "90 分钟"}, {Separator: true}, {Label: "关闭"},
 		}},
 		{Separator: true},
-		{Label: "收起/展开列表面板（F2）", OnSelect: func() { st.listOpen.Set(!st.listOpen.GetUntracked()) }},
+		{Label: "收起/展开列表面板（F2）", OnSelect: func() { st.setListOpen(!st.listOpen.GetUntracked()) }},
 		{Label: "打开 mini 面板", OnSelect: func() {
 			if st.mini != nil {
 				st.mini.Show()

@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // mainView 是主窗（磁吸组合 frame0，03 #10/#16）：尺寸随组合变化——
@@ -81,9 +80,9 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			}, Then: func(c *core.Scope) core.Node {
 				return lyricColumn(st)
 			}},
-		dropBanner(st),
-		dropOverlay(st.dropOver.Get),
-		clearConfirmDialog(cx, st),
+			dropBanner(st),
+			dropOverlay(st.dropOver.Get),
+			clearConfirmDialog(cx, st),
 		},
 	}
 }
@@ -209,23 +208,50 @@ func msgNotify(st *state) core.Node {
 
 // clearConfirmDialog 清空队列二次确认（R05 ③ 用户口径：需要用户确认）。
 func clearConfirmDialog(cx *core.Scope, st *state) core.Node {
-	return ui.Dialog{
-		Open:    st.confirmClear.Get,
-		Title:   "清空整个播放队列？",
-		OnClose: func() { st.confirmClear.Set(false) },
-		Children: []core.Node{core.Text{
-			Content: "清空后停止播放并显示空态（R05 ③）。音乐库不受影响。",
-			Style:   core.Style{FontSize: 12, Color: colText2(), LineHeight: 18},
-		}},
-		Footer: []core.Node{
-			ui.Button{TestID: "clearCancel", Text: "取消", OnPress: func() { st.confirmClear.Set(false) }},
-			ui.Button{TestID: "clearConfirm", Text: "清空队列", Variant: ui.ButtonDanger,
-				OnPress: func() {
-					st.confirmClear.Set(false)
-					st.clearQueueNow()
-				}},
-		},
-	}
+	return core.Show{When: st.confirmClear.Get, Then: func(c *core.Scope) core.Node {
+		return core.View{
+			TestID: "clear-dialog",
+			Style: core.Style{
+				Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), ZIndex: 60,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Background: core.RGBA(0x0F172A, 0.32),
+			},
+			Children: []core.Node{core.View{
+				TestID: "clear-dialog-card",
+				Style: core.Style{
+					Width: core.Pt(300), Direction: core.Column, Gap: 10,
+					Padding:    core.Edges{Top: 18, Right: 18, Bottom: 16, Left: 18},
+					Background: core.RGB(cPanel), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
+					CornerRadius: 14, Shadows: shadowL3(),
+				},
+				Children: []core.Node{
+					core.Text{TestID: "clear-dialog-title", Content: "清空整个播放队列？",
+						Style: core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, Color: core.RGB(cText1)}},
+					core.Text{TestID: "clear-dialog-body", Content: "清空后停止播放并显示空态，音乐库不受影响。",
+						Style: core.Style{FontSize: 12, Color: colText2(), LineHeight: 18}},
+					core.View{Style: core.Style{FlexGrow: 1}},
+					core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+						Children: []core.Node{
+							base.Button{TestID: "clearCancel", OnPress: func(core.PressEvent) { st.confirmClear.Set(false) },
+								Style: core.Style{
+									Height: core.Pt(30), Padding: core.Edges{Left: 16, Right: 16}, CornerRadius: 8,
+									Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+									Hover: &core.Style{BorderColor: core.RGB(cBorderStrong)},
+								},
+								Children: []core.Node{core.Text{Content: "取消", Style: core.Style{FontSize: 12, Color: core.RGB(cText1)}}}},
+							base.Button{TestID: "clearConfirm",
+								OnPress: func(core.PressEvent) { st.confirmClear.Set(false); st.clearQueueNow() },
+								Style: core.Style{
+									Height: core.Pt(30), Padding: core.Edges{Left: 16, Right: 16}, CornerRadius: 8,
+									Background: core.RGB(cStateDanger),
+									Hover:      &core.Style{Background: core.RGB(0xB03A34)},
+								},
+								Children: []core.Node{core.Text{Content: "清空队列", Style: core.Style{FontSize: 12, Color: core.RGB(0xFFFFFF)}}}},
+						}},
+				},
+			}},
+		}
+	}}
 }
 
 // statusHooks 是 V4/V5/R14 的可观测状态文本（原型外的验证钩子）。

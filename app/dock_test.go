@@ -791,3 +791,137 @@ func TestDockSeamPosition(t *testing.T) {
 		t.Fatalf("竖排分离钮应垂直居中：got Y=%v want %v", lyricBtn.Frame.Origin.Y, want)
 	}
 }
+
+// 磁吸白名单（用户 2026-12-29 口径 03 #21）：只支持
+// ①主+列（b）②主+列+歌（a）③列+歌并排（d）④(列+歌)整组吸主窗（d→a）；
+// 严禁出现「主窗只有播放、歌词右列裸贴」（无可见列表的主+歌）；
+// 歌词显隐开关只改显隐，绝不擅自触发磁吸。
+func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	assertLegal := func(tag string) {
+		app.Settle()
+		if findID(win, "lyric-column") == nil {
+			return
+		}
+		if findID(win, "list-dock-seg") == nil || !st.listOpen.GetUntracked() {
+			t.Fatalf("%s：歌词右列不得脱离可见列表裸贴主窗", tag)
+		}
+		if w, h := rootSize(win); w != dockedWideW || h != mainH {
+			t.Fatalf("%s：歌词并入主窗应为完整三合一 720×660，得 %v×%v", tag, w, h)
+		}
+	}
+	assertFullA := func(tag string) {
+		assertLegal(tag)
+		g := st.dockGroups.GetUntracked()
+		if len(g) != 1 || findID(win, "lyric-column") == nil || findID(win, "list-dock-seg") == nil {
+			t.Fatalf("%s：应为完整 ② 全合并形态：g=%v", tag, g)
+		}
+	}
+
+	// 复现截图根因①：收起列表后开歌词 → 只显示独立歌词窗，不吸进主窗、无裸贴
+	st.setGroups(defaultGroups())
+	st.lyricOpen.Set(false)
+	st.setListOpen(true)
+	app.Settle()
+	st.setListOpen(false)
+	app.Settle()
+	toggleLyric(st.scope, st)
+	assertLegal("收起列表后开歌词")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("歌词开关只显示歌词，不得触发磁吸并入主窗：%v", st.dockGroups.GetUntracked())
+	}
+	st.setListOpen(true)
+	assertLegal("展开列表后歌词仍独立")
+
+	// 歌词开关关：a 态点关 → 拆出并隐藏，回到 b（主+列表），再开 → 独立窗显示不擅自吸回
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	assertFullA("setGroups a")
+	toggleLyric(st.scope, st)
+	assertLegal("a 态关歌词")
+	g := st.dockGroups.GetUntracked()
+	if inMainGroup(g, regionLyric) || findID(win, "lyric-column") != nil || st.lyricOpen.GetUntracked() {
+		t.Fatalf("关歌词后不得残留主窗歌词右列：g=%v lyricOpen=%v", g, st.lyricOpen.GetUntracked())
+	}
+	if findID(win, "list-dock-seg") == nil || !inMainGroup(g, regionList) {
+		t.Fatalf("关歌词后应保留列表磁吸 b：%v", g)
+	}
+	toggleLyric(st.scope, st)
+	assertLegal("b 态再开歌词")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("再开歌词只显示独立窗，不得自动磁吸：%v", st.dockGroups.GetUntracked())
+	}
+
+	// 全合并态收起列表 → 歌词回独立小窗（继续显示、不裸贴主窗），主窗纯播放 182 高
+	st.lyricOpen.Set(true)
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	assertFullA("再入 a")
+	st.setListOpen(false)
+	assertLegal("a 态收起列表")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("收起列表后歌词不得留在主窗裸贴")
+	}
+	if _, h := rootSize(win); h != soloNowH {
+		t.Fatalf("收起列表主窗应 %v 高，得 %v", soloNowH, h)
+	}
+
+	// 绕过 setListOpen 直接把列表标记关掉，再设 a 组 → setGroups 守卫强制展开列表
+	st.listOpen.Set(false)
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	assertFullA("setGroups 守卫补列表展开")
+
+	// now 钮在列表收起态做全部磁吸 → 完整 a
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(false)
+	st.toggleDockRegion(regionNow)
+	assertFullA("now 钮全部磁吸")
+
+	// b 态点歌词磁吸钮 → 磁吸成完整 a（不得无响应）
+	st.setGroups(defaultGroups())
+	st.lyricOpen.Set(false)
+	app.Settle()
+	st.toggleDockRegion(regionLyric)
+	assertFullA("b 态点歌词磁吸钮")
+
+	// 收起列表后拖拽歌词吸主窗 → 同样补全列表展开成完整 a
+	st.setGroups(defaultGroups())
+	st.listOpen.Set(true)
+	app.Settle()
+	st.listOpen.Set(false)
+	mf := st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.snapRelease("lyric")
+	assertFullA("拖歌词吸主窗补列表展开")
+
+	// ① 主+列：拖列表近主窗 → b；③ 列表+歌词并排 → d；④ (列+歌)整组吸主窗 → a
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	app.Settle()
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	st.snapRelease("list")
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("① 列表吸主窗应为 b：%v", st.dockGroups.GetUntracked())
+	}
+	assertLegal("① 主+列")
+
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	app.Settle()
+	st.toggleDockRegion(regionLyric)
+	g = st.dockGroups.GetUntracked()
+	if !inLyricListGroup(g) || inMainGroup(g, regionLyric) {
+		t.Fatalf("③ 列表+歌词应成并排组：%v", g)
+	}
+	assertLegal("③ 列表+歌词")
+
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: dockedWideW, Height: soloListH}
+	st.snapRelease("list")
+	assertFullA("④ 并排组整组吸主窗")
+}

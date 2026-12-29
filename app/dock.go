@@ -72,7 +72,7 @@ func (st *state) frameOf(key string) desktop.WindowFrame {
 // 用户反馈（2026-12-29）「分离后又吸回来 / 拖列表歌词跟着吸」根因即应用自挪被
 // 观察器误判为用户拖拽松手。
 func (st *state) markAppMove(key string, f desktop.WindowFrame) {
-	f.Move = true
+	f.Move = false
 	if st.frames == nil {
 		st.frames = map[string]desktop.WindowFrame{}
 	}
@@ -205,6 +205,9 @@ func (st *state) snapRelease(key string) bool {
 			return false
 		}
 		ng[hi] = append(append([]string{}, ng[hi]...), members...)
+	}
+	if inMainGroup(ng, regionLyric) || inLyricListGroup(ng) {
+		st.lyricOpen.Set(true)
 	}
 	st.setGroups(ng)
 	switch hit.Host {
@@ -526,7 +529,14 @@ func (st *state) saveDock() {
 // setGroups 更新组合 + 持久化 + 重排窗口（区域动作唯一入口）。
 func (st *state) setGroups(groups [][]string) {
 	next := normGroups(groups)
+	fixListOpen := inMainGroup(next, regionLyric) && !st.listOpen.GetUntracked()
+	if fixListOpen {
+		st.listOpen.Set(true)
+	}
 	if reflect.DeepEqual(next, st.dockGroups.GetUntracked()) {
+		if fixListOpen {
+			st.applyDock()
+		}
 		return
 	}
 	st.dockGroups.Set(next)
@@ -537,7 +547,9 @@ func (st *state) setGroups(groups [][]string) {
 // applyDock 按当前组合调整三窗尺寸/显隐（用户规则 2026-12-29 #19 + 窗口独立口径）：
 // · 全独立：主窗 420×196；列表窗 420 宽（位置保持用户所放）；歌词窗位置保持用户所放；
 // · 并排（list+lyric 同组未并入主窗）：主窗 420×196；列表窗加宽 720 含歌词右列（位置不变）；
-//   歌词独立窗隐藏；
+//
+//	歌词独立窗隐藏；
+//
 // · 默认（播放+列表）：主窗 420×660；列表窗隐藏；歌词窗位置保持用户所放；
 // · 全合并：主窗 720×660；两独立窗隐藏。
 // 任何磁吸/分离只改尺寸与显隐，不主动挪动窗口位置（避免跳来跳去）。
@@ -628,7 +640,10 @@ func (st *state) toggleDockRegion(region string) {
 			st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 			st.notify("已全部分离：三区各自成窗（03 #10）")
 		} else {
+			st.listOpen.Set(true)
+			st.lyricOpen.Set(true)
 			st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+			st.applyDock()
 			st.notify("已全部磁吸：内层标题栏隐藏（03 #10）")
 		}
 		return
@@ -644,24 +659,24 @@ func (st *state) toggleDockRegion(region string) {
 	}
 	switch region {
 	case regionList:
-		st.mergeToNow(regionList)
 		st.listOpen.Set(true)
+		st.mergeToNow(regionList)
 		st.notify("已磁吸：列表区域 并入播放面板（03 #10）")
 	case regionLyric:
 		if inMainGroup(g, regionList) {
-			st.mergeToNow(regionLyric)
+			st.listOpen.Set(true)
 			st.lyricOpen.Set(true)
+			st.mergeToNow(regionLyric)
+			st.applyDock()
 			st.notify("已磁吸：歌词区域 并入播放面板右侧（03 #10/#16）")
 			return
 		}
 		li := groupOf(g, regionList)
-		if li < 0 {
-			st.notify("歌词只能磁吸到「播放+列表」面板或独立的列表窗，先把列表放一边～")
+		if li < 0 || !st.listOpen.GetUntracked() {
 			return
 		}
-		st.mergeToListRegion(li)
 		st.lyricOpen.Set(true)
-		st.notify("已磁吸：歌词区域 与列表窗并排（左列表右歌词，03 #10）")
+		st.mergeToListRegion(li)
 	}
 }
 
