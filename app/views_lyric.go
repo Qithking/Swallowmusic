@@ -62,8 +62,8 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 				Children: []core.Node{
 					core.Icon{
 						TestID: "lqLogo",
-						SVG:    lucide.TextAlignStart(),
-						Style:  core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)},
+						SVG:    swallowMark(), // 品牌燕形
+						Style:  core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)},
 					},
 					core.Text{
 						TestID: "lyricBarTitle",

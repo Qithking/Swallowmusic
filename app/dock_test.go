@@ -732,3 +732,25 @@ func TestDockUserRules(t *testing.T) {
 		t.Fatalf("歌词吸附后应为并排组：%v", st.dockGroups.GetUntracked())
 	}
 }
+
+// 缝上「分离」钮按原型 .seam：hover 组合外框才淡入（Opacity 0→1），平时不可见。
+func TestDockSeamHoverReveal(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	seam := findID(win, "undock-list-seam")
+	if seam == nil {
+		t.Fatal("默认合并态应有缝上分离钮容器")
+	}
+	if got := seam.Style.Opacity; got != 0 {
+		t.Fatalf("未 hover 时分离钮应透明，得 opacity %v", got)
+	}
+	win.Hover("id:panelList")
+	app.Settle()
+	if got := findID(win, "undock-list-seam").Style.Opacity; got != 1 {
+		t.Fatalf("hover 后分离钮应显现，得 opacity %v", got)
+	}
+}

@@ -77,6 +77,9 @@ type state struct {
 	lyricOpen *core.Signal[bool]
 	listOpen  *core.Signal[bool] // 列表面板显隐（R05/F2）
 
+	seamListHover  *core.Signal[bool] // 列表合并缝 hover（原型：hover 外框出分离钮）
+	seamLyricHover *core.Signal[bool] // 歌词合并缝 hover
+
 	dropped  *core.Signal[[]string] // V2：拖入的音频路径
 	dropOver *core.Signal[bool]     // V2：拖入悬停态（遮罩显隐）
 	lastCmd  *core.Signal[string]   // V5：最近一次系统媒体命令
@@ -181,6 +184,8 @@ func App(app *core.Scope, st *state) {
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
 	st.listOpen = core.NewSignal(app, true)
+	st.seamListHover = core.NewSignal(app, false)
+	st.seamLyricHover = core.NewSignal(app, false)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
 	st.dropOver = core.NewSignal(app, false)
 	st.lastCmd = core.NewSignal(app, "无")

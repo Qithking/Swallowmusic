@@ -63,8 +63,14 @@ func mainView(cx *core.Scope, st *state) core.Node {
 						return st.listOpen.Get() && inMainGroup(st.dockGroups.Get(), regionList)
 					}, Then: func(c *core.Scope) core.Node {
 						return core.View{
-							Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column},
-							Children: []core.Node{seamBar(st, regionList, "undock-list"), panelList(c, st)},
+							TestID:       "list-dock-seg",
+							Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column, Position: core.Relative},
+							OnMouseEnter: func(core.MouseEvent) { st.seamListHover.Set(true) },
+							OnMouseLeave: func(core.MouseEvent) { st.seamListHover.Set(false) },
+							Children: []core.Node{
+								seamBar(st, regionList, "undock-list", false, st.seamListHover),
+								panelList(c, st),
+							},
 						}
 					}},
 				},
@@ -89,11 +95,13 @@ func lyricColumn(st *state) core.Node {
 		TestID: "lyric-column",
 		Style: core.Style{
 			Width: core.Pt(lyricW), FlexShrink: core.NoShrink, Height: core.Pct(100),
-			Direction: core.Column,
+			Direction: core.Column, Position: core.Relative,
 		},
+		OnMouseEnter: func(core.MouseEvent) { st.seamLyricHover.Set(true) },
+		OnMouseLeave: func(core.MouseEvent) { st.seamLyricHover.Set(false) },
 		Children: []core.Node{
 			// 合并缝（含「分离」钮，03 #10；原型为缝上 hover 出钮）。
-			seamBar(st, regionLyric, "undock-lyric-seam"),
+			seamBar(st, regionLyric, "undock-lyric-seam", true, st.seamLyricHover),
 			core.View{
 				TestID: "panelLyric",
 				Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Direction: core.Column, Background: core.RGB(cLqBg)},
@@ -141,7 +149,7 @@ func listView(cx *core.Scope, st *state) core.Node {
 							Padding: core.Edges{Left: 10, Right: 10}, Background: core.RGB(cPanel),
 						}, colHairline()),
 						Children: []core.Node{
-							core.Icon{TestID: "listLogo", SVG: lucide.ListMusic(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
+							core.Icon{TestID: "listLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}}, // 品牌燕形
 							core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
 							core.View{Style: core.Style{FlexGrow: 1}},
 							base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
@@ -336,7 +344,7 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 				}
 				return lucide.PanelRight()
 			}, st.lyricOpen.Get, func(core.PressEvent) { toggleLyric(cx, st) }),
-			core.Icon{TestID: "tbLogo", SVG: lucide.Disc(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
+			core.Icon{TestID: "tbLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}}, // 品牌燕形
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
 			tbBtn("btnDockNow", lucide.Magnet(), nil, func() bool { return len(st.dockGroups.Get()) == 1 }, func(core.PressEvent) { st.toggleDockRegion(regionNow) }),
@@ -1466,13 +1474,13 @@ func trayIcon(cx *core.Scope, st *state) core.Node {
 		},
 		Children: []core.Node{
 			core.Icon{
-				SVG: lucide.Music(),
+				SVG: swallowMark(), // 品牌燕形（assets/swallow-mark.svg，currentColor 随菜单栏明暗）
 				StyleFunc: func() core.Style {
 					c := core.RGB(0x000000)
 					if cx.Dark() {
 						c = core.RGB(0xFFFFFF)
 					}
-					return core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: c}
+					return core.Style{Width: core.Pt(18), Height: core.Pt(16), Color: c}
 				},
 			},
 		},
@@ -1496,26 +1504,41 @@ func filepathExt(p string) string {
 // TestIDOr 只是可读性占位（避免与字段名冲突的三目写法）。
 func TestIDOr(s string) string { return s }
 
-// seamBar 是磁吸缝（03 #10）：发丝分隔 + 缝上「分离」钮（原型 hover 出钮，
-// NSGo 无 hover 展开布局 → 常驻小钮，功能等价）。
-func seamBar(st *state, region, testID string) core.Node {
-	label := map[string]string{regionList: "分离列表", regionLyric: "分离歌词"}[region]
+// seamBar 是磁吸缝上的「分离」钮（03 #10，对齐原型 .seam）：绝对定位跨缝居中，
+// 胶囊形（高 20·圆角 99·左带 8×1 发丝线），hover 组合外框才淡入（原型 .frame:hover .seam）。
+// side=true 为左右磁吸态（歌词在右列），分离钮移到左边缘中点（原型 .f-body.has-side .seam）。
+func seamBar(st *state, region, testID string, side bool, hover *core.Signal[bool]) core.Node {
 	return core.View{
-		Style: core.Style{
-			FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter,
-			Height: core.Pt(18), Background: core.RGB(cPanel),
-			BorderWidth: 1, BorderColor: colHairline(),
+		TestID: testID + "-seam",
+		StyleFunc: func() core.Style {
+			p := core.Style{Position: core.Absolute, ZIndex: 22, Opacity: core.Alpha(0),
+				Transition: core.Transition{Duration: 150 * time.Millisecond, Properties: core.TransitionOpacity | core.TransitionTransform}}
+			if side {
+				p.Top, p.Left = core.Pt(0), core.Pt(0)
+				p.Transform = core.Transform{TranslateYPercent: -50}
+			} else {
+				p.Top, p.Left = core.Pt(0), core.Pt(0)
+				p.Transform = core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}
+			}
+			if hover.Get() {
+				p.Opacity = core.Alpha(1)
+				p.Transform.Scale = 1
+			} else {
+				p.Transform.Scale = 0.86
+			}
+			return p
 		},
 		Children: []core.Node{
 			base.Button{TestID: testID, OnPress: func(core.PressEvent) { st.toggleDockRegion(region) },
 				Style: core.Style{
-					Height: core.Pt(16), Padding: core.Edges{Left: 6, Right: 6}, CornerRadius: 4,
-					Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 3,
-					Hover: &core.Style{Background: core.RGB(cSurface2)},
+					Height: core.Pt(20), Padding: core.Edges{Left: 9, Right: 9}, CornerRadius: 99,
+					Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4,
+					Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
+					Hover: &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus(), Color: core.RGB(cAccentHi)},
 				},
 				Children: []core.Node{
-					core.Icon{SVG: lucide.Unlink(), Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), Color: colText3()}},
-					core.Text{Content: label, Style: core.Style{FontSize: 9, Color: colText3()}},
+					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(1), Background: colText3()}},
+					core.Text{Content: "分离", Style: core.Style{FontSize: 9, Color: colText2()}},
 				}},
 		},
 	}
