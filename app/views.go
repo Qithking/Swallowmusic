@@ -1465,7 +1465,7 @@ func dropPathLine(st *state, idx int) core.Node {
 	}
 }
 
-// trayIcon 画菜单栏图标（模板色跟随菜单栏明暗）。
+// trayIcon 画菜单栏图标（swallow_music_icon.svg 完整版彩色图标，用户 2026-12-29 指定）。
 func trayIcon(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		Style: core.Style{
@@ -1473,14 +1473,13 @@ func trayIcon(cx *core.Scope, st *state) core.Node {
 			Width: core.Pt(30), Height: core.Pt(22),
 		},
 		Children: []core.Node{
-			core.Icon{
-				SVG: swallowMark(), // 品牌燕形（assets/swallow-mark.svg，currentColor 随菜单栏明暗）
-				StyleFunc: func() core.Style {
-					c := core.RGB(0x000000)
-					if cx.Dark() {
-						c = core.RGB(0xFFFFFF)
-					}
-					return core.Style{Width: core.Pt(18), Height: core.Pt(16), Color: c}
+			// 用户指定（2026-12-29 18:40）：托盘用 swallow_music_icon.svg 完整版图标（彩色），
+			// 内嵌 @3x PNG 缩至菜单栏高（保持纵横比）。
+			core.Image{
+				Source:         core.ImageSource{Data: trayMarkPNG},
+				ElementsHidden: true,
+				Style: core.Style{
+					Width: core.Pt(20), Height: core.Pt(20),
 				},
 			},
 		},
@@ -1506,7 +1505,7 @@ func TestIDOr(s string) string { return s }
 
 // seamBar 是磁吸缝上的「分离」钮（03 #10，对齐原型 .seam）：绝对定位跨缝居中，
 // 胶囊形（高 20·圆角 99·左带 8×1 发丝线），hover 组合外框才淡入（原型 .frame:hover .seam）。
-// side=true 为左右磁吸态（歌词在右列），分离钮移到左边缘中点（原型 .f-body.has-side .seam）。
+// side=true 为左右磁吸态（歌词在右列）：分离钮移到左边缘中点且竖排（用户 12-29 指示）。
 func seamBar(st *state, region, testID string, side bool, hover *core.Signal[bool]) core.Node {
 	return core.View{
 		TestID: testID + "-seam",
@@ -1528,18 +1527,31 @@ func seamBar(st *state, region, testID string, side bool, hover *core.Signal[boo
 			}
 			return p
 		},
-		Children: []core.Node{
-			base.Button{TestID: testID, OnPress: func(core.PressEvent) { st.toggleDockRegion(region) },
-				Style: core.Style{
-					Height: core.Pt(20), Padding: core.Edges{Left: 9, Right: 9}, CornerRadius: 99,
-					Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4,
-					Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
-					Hover: &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus(), Color: core.RGB(cAccentHi)},
-				},
-				Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(1), Background: colText3()}},
-					core.Text{Content: "分离", Style: core.Style{FontSize: 9, Color: colText2()}},
-				}},
-		},
+		Children: []core.Node{seamBtn(st, region, testID, side)},
 	}
+}
+
+func seamBtn(st *state, region, testID string, side bool) core.Node {
+	dir := core.Row
+	w, h := core.Pt(20), core.Pt(0)
+	pad := core.Edges{Left: 9, Right: 9, Top: 2, Bottom: 2}
+	line := core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(1), Background: colText3()}}
+	label := []core.Node{core.Text{Content: "分离", Style: core.Style{FontSize: 9, Color: colText2()}}}
+	if side {
+		dir, w, h = core.Column, core.Pt(20), core.Pt(0)
+		pad = core.Edges{Left: 2, Right: 2, Top: 9, Bottom: 9}
+		line = core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(8), Background: colText3()}}
+		label = []core.Node{
+			core.Text{Content: "分", Style: core.Style{FontSize: 9, Color: colText2()}},
+			core.Text{Content: "离", Style: core.Style{FontSize: 9, Color: colText2()}},
+		}
+	}
+	return base.Button{TestID: testID, OnPress: func(core.PressEvent) { st.toggleDockRegion(region) },
+		Style: core.Style{
+			Width: w, Height: h, Padding: pad, CornerRadius: 99,
+			Direction: dir, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4,
+			Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
+			Hover: &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus(), Color: core.RGB(cAccentHi)},
+		},
+		Children: append([]core.Node{line}, label...)}
 }

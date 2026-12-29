@@ -1,5 +1,5 @@
-// mark.go 应用品牌 mark（assets/swallow-mark.svg，自 assets/swallow_music_icon.svg 提取的单色燕形），
-// 供菜单栏/托盘图标等需要随主题着色的场景使用（currentColor 随 core.Icon.Color）。
+// mark.go 应用品牌图标（源 assets/swallow_music_icon.svg，2026-12-29 用户指定）：
+// swallowMark=单色燕形（窗口标题栏随主题着色）；trayMarkPNG=完整版图标彩色 @3x（菜单栏托盘）。
 package main
 
 import (
@@ -12,6 +12,9 @@ import (
 
 //go:embed assets/swallow-mark.svg
 var swallowMarkSVG []byte
+
+//go:embed assets/tray-color@3x.png
+var trayMarkPNG []byte
 
 var (
 	markOnce sync.Once
