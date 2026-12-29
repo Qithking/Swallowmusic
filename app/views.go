@@ -1533,12 +1533,12 @@ func seamBar(st *state, region, testID string, side bool, hover *core.Signal[boo
 
 func seamBtn(st *state, region, testID string, side bool) core.Node {
 	dir := core.Row
-	w, h := core.Pt(20), core.Pt(0)
+	w, h := core.Pt(52), core.Pt(20)
 	pad := core.Edges{Left: 9, Right: 9, Top: 2, Bottom: 2}
 	line := core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(1), Background: colText3()}}
 	label := []core.Node{core.Text{Content: "分离", Style: core.Style{FontSize: 9, Color: colText2()}}}
 	if side {
-		dir, w, h = core.Column, core.Pt(20), core.Pt(0)
+		dir, w, h = core.Column, core.Pt(20), core.Pt(48)
 		pad = core.Edges{Left: 2, Right: 2, Top: 9, Bottom: 9}
 		line = core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(8), Background: colText3()}}
 		label = []core.Node{
