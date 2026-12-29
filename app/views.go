@@ -1513,11 +1513,17 @@ func seamBar(st *state, region, testID string, side bool, hover *core.Signal[boo
 			p := core.Style{Position: core.Absolute, ZIndex: 22, Opacity: core.Alpha(0),
 				Transition: core.Transition{Duration: 150 * time.Millisecond, Properties: core.TransitionOpacity | core.TransitionTransform}}
 			if side {
-				p.Top, p.Left = core.Pt(0), core.Pt(0)
-				p.Transform = core.Transform{TranslateYPercent: -50}
+				p.Top, p.Bottom, p.Left = core.Pt(0), core.Pt(0), core.Pt(-9)
+				p.Width = core.Pt(18)
+				p.Direction = core.Column
+				p.JustifyContent = core.JustifyCenter
+				p.AlignItems = core.AlignCenter
 			} else {
-				p.Top, p.Left = core.Pt(0), core.Pt(0)
-				p.Transform = core.Transform{TranslateXPercent: -50, TranslateYPercent: -50}
+				p.Top, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
+				p.Height = core.Pt(18)
+				p.Direction = core.Row
+				p.JustifyContent = core.JustifyCenter
+				p.AlignItems = core.AlignCenter
 			}
 			if hover.Get() {
 				p.Opacity = core.Alpha(1)
@@ -1533,25 +1539,23 @@ func seamBar(st *state, region, testID string, side bool, hover *core.Signal[boo
 
 func seamBtn(st *state, region, testID string, side bool) core.Node {
 	dir := core.Row
-	w, h := core.Pt(52), core.Pt(20)
-	pad := core.Edges{Left: 9, Right: 9, Top: 2, Bottom: 2}
-	line := core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(1), Background: colText3()}}
-	label := []core.Node{core.Text{Content: "分离", Style: core.Style{FontSize: 9, Color: colText2()}}}
+	w, h := core.Pt(44), core.Pt(18)
+	pad := core.Edges{Left: 7, Right: 7, Top: 1, Bottom: 1}
+	label := []core.Node{core.Text{Content: "分离", Style: core.Style{FontSize: 8, Color: colText2()}}}
 	if side {
-		dir, w, h = core.Column, core.Pt(20), core.Pt(48)
-		pad = core.Edges{Left: 2, Right: 2, Top: 9, Bottom: 9}
-		line = core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(8), Background: colText3()}}
+		dir, w, h = core.Column, core.Pt(18), core.Pt(40)
+		pad = core.Edges{Left: 1, Right: 1, Top: 7, Bottom: 7}
 		label = []core.Node{
-			core.Text{Content: "分", Style: core.Style{FontSize: 9, Color: colText2()}},
-			core.Text{Content: "离", Style: core.Style{FontSize: 9, Color: colText2()}},
+			core.Text{Content: "分", Style: core.Style{FontSize: 8, Color: colText2()}},
+			core.Text{Content: "离", Style: core.Style{FontSize: 8, Color: colText2()}},
 		}
 	}
 	return base.Button{TestID: testID, OnPress: func(core.PressEvent) { st.toggleDockRegion(region) },
 		Style: core.Style{
 			Width: w, Height: h, Padding: pad, CornerRadius: 99,
-			Direction: dir, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4,
+			Direction: dir, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 0,
 			Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: core.RGB(cBorderStrong),
 			Hover: &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus(), Color: core.RGB(cAccentHi)},
 		},
-		Children: append([]core.Node{line}, label...)}
+		Children: label}
 }

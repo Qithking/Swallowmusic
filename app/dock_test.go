@@ -754,3 +754,40 @@ func TestDockSeamHoverReveal(t *testing.T) {
 		t.Fatalf("hover 后分离钮应显现，得 opacity %v", got)
 	}
 }
+
+// 分离钮位置：横排（列表段顶边中点）与竖排（歌词列左边缘中点），对齐原型 .seam / .f-body.has-side .seam。
+func TestDockSeamPosition(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	app.Settle()
+
+	seg := findID(win, "list-dock-seg")
+	listWrap := findID(win, "undock-list-seam")
+	listBtn := findID(win, "undock-list")
+	if seg == nil || listWrap == nil || listBtn == nil {
+		t.Fatal("列表段或横排分离钮缺失")
+	}
+	if listWrap.Frame.Origin.Y != -9 {
+		t.Fatalf("横排分离钮应跨列表段顶边（-9）：got %v", listWrap.Frame.Origin.Y)
+	}
+	if want := core.Points((seg.Frame.Size.Width - listBtn.Frame.Size.Width) / 2); listBtn.Frame.Origin.X != want {
+		t.Fatalf("横排分离钮应水平居中：got X=%v want %v", listBtn.Frame.Origin.X, want)
+	}
+
+	col := findID(win, "lyric-column")
+	lyricWrap := findID(win, "undock-lyric-seam-seam")
+	lyricBtn := findID(win, "undock-lyric-seam")
+	if col == nil || lyricWrap == nil || lyricBtn == nil {
+		t.Fatal("歌词列或竖排分离钮缺失")
+	}
+	if lyricWrap.Frame.Origin.X != -9 {
+		t.Fatalf("竖排分离钮应跨歌词列左缘（-9）：got %v", lyricWrap.Frame.Origin.X)
+	}
+	if want := core.Points((col.Frame.Size.Height - lyricBtn.Frame.Size.Height) / 2); lyricBtn.Frame.Origin.Y != want {
+		t.Fatalf("竖排分离钮应垂直居中：got Y=%v want %v", lyricBtn.Frame.Origin.Y, want)
+	}
+}
