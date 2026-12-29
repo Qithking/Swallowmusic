@@ -5,7 +5,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
-	"swallowmusic/internal/audio"
 	"swallowmusic/internal/storage"
 )
 
@@ -297,12 +296,11 @@ func settingsPlayback(st *state) core.Node {
 
 func settingsAudio(st *state) core.Node {
 	var devBtns []core.Node
-	if st.scope != nil {
-		for _, d := range audio.Devices(st.scope) {
+	if st.devList != nil {
+		for _, d := range st.devList.Get() {
 			d := d
 			devBtns = append(devBtns, setBtn("dev-"+d.ID, d.Name, func() {
-				_ = audio.Switch(st.scope, d.ID)
-				_ = st.setSvc.Set("device", d.ID)
+				switchAudioDevice(st, d.ID)
 			}))
 		}
 	}
@@ -313,11 +311,38 @@ func settingsAudio(st *state) core.Node {
 		settingsRow("输出设备", "切换即时生效，当前曲目从原进度续播（R07 ③）", false,
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, JustifyContent: core.JustifyEnd}, Children: devBtns}),
 		settingsRow("缓冲大小", "延迟与稳定性的折衷（R07）", false,
-			microSeg("msegBuffer", []string{"256", "512", "1024"}, bufIdxFn(st), func(i int) { _ = st.setSvc.Set("buffer", []int{256, 512, 1024}[i]) })),
+			microSeg("msegBuffer", []string{"256", "512", "1024"}, bufIdxFn(st), func(i int) {
+				_ = st.setSvc.Set("buffer", []int{256, 512, 1024}[i])
+				if st.ps != nil && st.stream != nil {
+					if t, ok := st.ps.Current(); ok {
+						st.startStreamAt(t, seekPos(st)) // 缓冲即时生效并从原进度续播
+					}
+				}
+			})),
 		settingsRow("Gapless", "曲间无缝衔接（R06 ②）", false,
-			toggleSwitch("swGapless", func() bool { return st.setSvc.Bool("gapless", true) }, func() { _ = st.setSvc.Set("gapless", !st.setSvc.Bool("gapless", true)) })),
-		settingsRow("bit-perfect", "原始采样率/位深直通（R06 ①，真机验证）", true,
-			toggleSwitch("swBitPerfect", func() bool { return st.setSvc.Bool("bitPerfect", true) }, func() { _ = st.setSvc.Set("bitPerfect", !st.setSvc.Bool("bitPerfect", true)) })),
+			toggleSwitch("swGapless", func() bool { return st.setSvc.Bool("gapless", true) }, func() {
+				on := !st.setSvc.Bool("gapless", true)
+				_ = st.setSvc.Set("gapless", on)
+				if st.stream != nil {
+					st.stream.SetGapless(on)
+					if on {
+						st.ensureGaplessNext()
+					} else {
+						st.clearPreload()
+					}
+				}
+			})),
+		settingsRow("bit-perfect", "原始采样率/位深直通（R06 ①，真机验证）", false,
+			toggleSwitch("swBitPerfect", func() bool { return st.setSvc.Bool("bitPerfect", true) }, func() {
+				_ = st.setSvc.Set("bitPerfect", !st.setSvc.Bool("bitPerfect", true))
+				if st.stream != nil {
+					st.updateBitInfo(st.stream.SampleRate(), st.stream.BitDepth(), st.stream.Channels())
+				}
+			})),
+		settingsRow("输出协商", "当前流实际输出格式（R06 ①）", true,
+			core.Dynamic(func(_ *core.Scope) core.Node {
+				return core.Text{Content: st.bitInfo.Get(), Style: core.Style{FontSize: 11, Color: colText2(), LineHeight: 15}}
+			})),
 	)
 }
 

@@ -193,7 +193,6 @@ func (d *aacDecoder) Seek(t time.Duration) error {
 	d.dec.Reset()
 	d.tmp, d.pos = d.tmp[:0], 0
 	return nil
-	return nil
 }
 
 // memDecoder 承载已整体解码的 PCM（WAV）。

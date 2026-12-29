@@ -212,6 +212,38 @@ func (s *Service) Next() error {
 	return s.persist()
 }
 
+// PeekNext 预看下一曲（不改变播放状态，R06 Gapless 预取）。
+// 顺序/循环/单曲可预测；随机到末尾需重排时返回 false（交由 Next 到点处理）。
+func (s *Service) PeekNext() (storage.Track, bool) {
+	if len(s.ids) == 0 || s.cur < 0 || s.cur >= len(s.ids) {
+		return storage.Track{}, false
+	}
+	var id int64
+	switch s.mode {
+	case One:
+		id = s.ids[s.cur]
+	case Shuffle:
+		if s.sIdx+1 >= len(s.shuffle) {
+			return storage.Track{}, false
+		}
+		id = s.shuffle[s.sIdx+1]
+	default:
+		ni := s.cur + 1
+		if ni >= len(s.ids) {
+			if s.mode != Repeat {
+				return storage.Track{}, false
+			}
+			ni = 0
+		}
+		id = s.ids[ni]
+	}
+	t, err := s.tracks.Get(id)
+	if err != nil {
+		return storage.Track{}, false
+	}
+	return t, true
+}
+
 // Prev 上一曲（R04 ①）。
 func (s *Service) Prev() error {
 	if len(s.ids) == 0 {

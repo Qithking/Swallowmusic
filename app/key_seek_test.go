@@ -8,8 +8,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// [DIAG-k] 键盘 seek 循环：arrowright/left 应基于流位置 ±（app.OnKey 注册名验证）。
-func TestDiagKeySeek(t *testing.T) {
+// 键盘 seek 回归（R16）：方向键按 NSGo 规范键名 right/left 绑定，基于流位置 ±5s。
+func TestKeySeek(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
@@ -17,16 +17,16 @@ func TestDiagKeySeek(t *testing.T) {
 	fs := &fakeStream{pos: 10 * time.Second}
 	st.stream = fs
 	st.total.Set(60 * time.Second)
-	app.Key("arrowright")
+	app.Key("right")
 	app.Settle()
-	t.Logf("[DIAG-k] arrowright 后 stream.pos=%v", fs.pos)
+	t.Logf("right 后 stream.pos=%v", fs.pos)
 	if fs.pos < 14*time.Second {
-		t.Fatalf("[DIAG-k] arrowright 未生效（红）pos=%v", fs.pos)
+		t.Fatalf("right 未生效（红）pos=%v", fs.pos)
 	}
-	app.Key("arrowleft")
+	app.Key("left")
 	app.Settle()
-	t.Logf("[DIAG-k] arrowleft 后 stream.pos=%v", fs.pos)
+	t.Logf("left 后 stream.pos=%v", fs.pos)
 	if fs.pos > 11*time.Second {
-		t.Fatalf("[DIAG-k] arrowleft 未生效（红）pos=%v", fs.pos)
+		t.Fatalf("left 未生效（红）pos=%v", fs.pos)
 	}
 }

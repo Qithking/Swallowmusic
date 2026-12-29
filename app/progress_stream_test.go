@@ -6,21 +6,33 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"swallowmusic/internal/audio"
 )
 
 // fakeStream 假流：Position 由测试控制（headless 无 PCM 输出，注入 streamSink）。
 type fakeStream struct {
-	pos time.Duration
+	pos     time.Duration
+	gapless bool
+	nextDec audio.Decoder
+	cleared int
+	closed  bool
 }
 
-func (f *fakeStream) Play() error                { return nil }
-func (f *fakeStream) Pause()                     {}
-func (f *fakeStream) Seek(d time.Duration) error { f.pos = d; return nil }
-func (f *fakeStream) Position() time.Duration    { return f.pos }
-func (f *fakeStream) Ended() bool                { return false }
-func (f *fakeStream) SetVolume(v float32)        {}
-func (f *fakeStream) SetMuted(m bool)            {}
-func (f *fakeStream) Close()                     {}
+func (f *fakeStream) Play() error                                 { return nil }
+func (f *fakeStream) Pause()                                      {}
+func (f *fakeStream) Seek(d time.Duration) error                  { f.pos = d; return nil }
+func (f *fakeStream) Position() time.Duration                     { return f.pos }
+func (f *fakeStream) Ended() bool                                 { return false }
+func (f *fakeStream) SetVolume(v float32)                         {}
+func (f *fakeStream) SetMuted(m bool)                             {}
+func (f *fakeStream) SampleRate() int                             { return 44100 }
+func (f *fakeStream) Channels() int                               { return 2 }
+func (f *fakeStream) BitDepth() int                               { return 16 }
+func (f *fakeStream) SetGapless(on bool)                          { f.gapless = on }
+func (f *fakeStream) SetNext(dec audio.Decoder, onAdvance func()) { f.nextDec = dec }
+func (f *fakeStream) ClearNext()                                  { f.cleared++; f.nextDec = nil }
+func (f *fakeStream) Close()                                      { f.closed = true }
 
 // 进度回归测试（R03）：流位置推进而 ps.Position=0 时，syncFromPlayer 必须跟随流位置（真机进度恒 00:00 的锁定）。
 func TestStreamProgressDrivesElapsed(t *testing.T) {

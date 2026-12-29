@@ -93,6 +93,9 @@ type state struct {
 	lyricTrackID  int64                           // 已加载歌词的曲目 id
 	stream        streamSink                      // 流式播放（4-D.3；接口化便于 headless 注入假流）
 	streamTrackID int64                           // 当前流对应曲目
+	preloadNextID int64                           // Gapless 预取的下一曲 id（0 = 未预取）
+	bitInfo       *core.Signal[string]            // 输出协商文案（R06 ①）
+	devList       *core.Signal[[]audio.Device]    // 输出设备列表（R07 ① 响应式）
 	coverData     []byte                          // 当前封面字节（R15）
 	coverTrackID  int64                           // 封面已读的曲目
 	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
@@ -168,6 +171,8 @@ func App(app *core.Scope, st *state) {
 			setPlaying(st, false)
 		}
 	})
+	st.bitInfo = core.NewSignal(app, "未输出")
+	st.devList = core.NewSignalFunc(app, []audio.Device(nil), func(a, b []audio.Device) bool { return slices.Equal(a, b) })
 	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
 	st.lyricLines = core.NewSignalFunc(app, []library.LRCLine(nil), func(a, b []library.LRCLine) bool { return false })
 
@@ -205,6 +210,28 @@ func App(app *core.Scope, st *state) {
 	}
 	st.devices.Set(summary)
 	fmt.Printf("[V4][NSGo] %s\n", summary)
+	st.devList.Set(devs)
+	// R07 ②：设备变化监听（拔出当前设备自动回退默认并续播）。
+	audio.OnChange(app, func(list []audio.Device) {
+		st.devList.Set(list)
+		if st.setSvc == nil || st.ps == nil {
+			return
+		}
+		cur := st.setSvc.String("device", "")
+		if cur == "" {
+			return
+		}
+		for _, d := range list {
+			if d.ID == cur {
+				return
+			}
+		}
+		_ = st.setSvc.Set("device", "")
+		if t, ok := st.ps.Current(); ok && st.stream != nil && st.streamTrackID == t.ID {
+			st.startStreamAt(t, seekPos(st))
+		}
+		st.dbInfo.Set("输出设备已拔出，已回退系统默认设备")
+	})
 
 	// 窗口布局：主窗 + 歌词窗（+10 间隙，顶对齐）居中为一组；设置小窗贴主窗右侧 18；
 	// mini 面板默认贴右上（macOS 菜单栏下方）。
@@ -399,6 +426,7 @@ func App(app *core.Scope, st *state) {
 						}
 					} else {
 						st.elapsed.Set(st.stream.Position())
+						st.ensureGaplessNext()
 					}
 				} else {
 					_ = st.ps.Tick(250 * time.Millisecond)
@@ -428,10 +456,10 @@ func App(app *core.Scope, st *state) {
 	app.OnKey("m", func() { toggleMute(st) })
 	app.OnKey("l", func() { toggleLyric(app, st) })
 	app.OnKey("f2", func() { st.listOpen.Set(!st.listOpen.GetUntracked()) })
-	app.OnKey("arrowright", func() { seekBy(st, 5*time.Second) })
-	app.OnKey("arrowleft", func() { seekBy(st, -5*time.Second) })
-	app.OnKey("arrowup", func() { setVolumeBy(st, 5) })
-	app.OnKey("arrowdown", func() { setVolumeBy(st, -5) })
+	app.OnKey("right", func() { seekBy(st, 5*time.Second) })
+	app.OnKey("left", func() { seekBy(st, -5*time.Second) })
+	app.OnKey("up", func() { setVolumeBy(st, 5) })
+	app.OnKey("down", func() { setVolumeBy(st, -5) })
 
 	// V5：启动即发布一条假曲目，让控制中心立刻能看到（验证发布通路）。
 	publishNowPlaying(app, st)
@@ -492,8 +520,13 @@ func showSettings(st *state) {
 // nextTrack / prevTrack 优先走播放内核，无内核时回退演示队列。
 func nextTrack(st *state) {
 	if st.ps != nil {
+		st.clearPreload()
 		_ = st.ps.Next()
-		st.syncFromPlayer()
+		if st.stream != nil && st.ps.CurrentID() == st.streamTrackID {
+			seekTo(st, 0) // 同曲（单曲循环/仅一首）：从头播
+		} else {
+			st.syncFromPlayer()
+		}
 		publishNowPlaying(st.scope, st)
 		return
 	}
@@ -501,8 +534,13 @@ func nextTrack(st *state) {
 }
 func prevTrack(st *state) {
 	if st.ps != nil {
+		st.clearPreload()
 		_ = st.ps.Prev()
-		st.syncFromPlayer()
+		if st.stream != nil && st.ps.CurrentID() == st.streamTrackID {
+			seekTo(st, 0)
+		} else {
+			st.syncFromPlayer()
+		}
 		publishNowPlaying(st.scope, st)
 		return
 	}
@@ -672,6 +710,12 @@ type streamSink interface {
 	Ended() bool
 	SetVolume(v float32)
 	SetMuted(m bool)
+	SampleRate() int
+	Channels() int
+	BitDepth() int
+	SetGapless(bool)
+	SetNext(dec audio.Decoder, onAdvance func())
+	ClearNext()
 	Close()
 }
 
@@ -814,8 +858,10 @@ func (st *state) syncFromPlayer() {
 				lines = demoLRC() // 无真歌词：回退演示，对齐定稿 R02
 			}
 			st.lyricLines.Set(lines)
-			st.startStream(t) // 真实文件则起流出流（4-D.3）
 			st.coverData = library.CoverBytes(t.Path)
+			if t.ID != st.streamTrackID {
+				st.startStream(t) // 真实文件则起流出流（4-D.3）；Gapless 无缝切轨时流已在新曲，不重建
+			}
 		}
 	}
 	st.refreshQueue()
@@ -1003,6 +1049,7 @@ func seekTo(st *state, pos time.Duration) {
 	pos = max(0, min(pos, st.total.Get()))
 	_ = st.ps.Seek(pos)
 	if st.stream != nil {
+		st.clearPreload() // 预取下一曲若尚未播到边界，由 Seek 内部回退，稍后 tick 重新预取
 		_ = st.stream.Seek(pos)
 	}
 	st.syncFromPlayer()
@@ -1037,8 +1084,18 @@ func setVolumeBy(st *state, delta int) {
 	st.syncFromPlayer()
 }
 
+// openStream 建流式输出（测试可替换以注入假流验证设备切换/缓冲等参数）。
+var openStream = func(cx *core.Scope, dec audio.Decoder, opts audio.StreamOptions) (streamSink, error) {
+	return audio.NewStreamPlayerWith(cx, dec, opts)
+}
+
 // startStream 为真实音频文件建流式播放器并出流；无文件（demo 虚拟路径）则回退假时钟。
 func (st *state) startStream(t storage.Track) {
+	st.startStreamAt(t, 0)
+}
+
+// startStreamAt 从指定进度起流（R07 ③ 设备切换续播 / 恢复进度）。
+func (st *state) startStreamAt(t storage.Track, pos time.Duration) {
 	st.stopStream()
 	if st.scope == nil {
 		return
@@ -1050,18 +1107,39 @@ func (st *state) startStream(t storage.Track) {
 	if err != nil {
 		return
 	}
-	sp, err := audio.NewStreamPlayer(st.scope, dec)
+	var opts audio.StreamOptions
+	if st.setSvc != nil {
+		opts.Device = st.setSvc.String("device", "")
+		opts.Latency = bufferLatency(st.setSvc.Int("buffer", 512), dec.SampleRate())
+	}
+	sp, err := openStream(st.scope, dec, opts)
+	if err != nil && opts.Device != "" {
+		// 记忆的设备已不可用（拔出/改名）：回退系统默认设备重建（R07 ②）
+		opts.Device = ""
+		sp, err = openStream(st.scope, dec, opts)
+		if err == nil && st.setSvc != nil {
+			_ = st.setSvc.Set("device", "")
+		}
+	}
 	if err != nil {
 		_ = dec.Close()
 		return
 	}
 	st.stream = sp
 	st.streamTrackID = t.ID
+	st.preloadNextID = 0
+	sp.SetGapless(st.gaplessOn())
 	sp.SetVolume(float32(st.ps.Volume()) / 100)
 	sp.SetMuted(st.ps.Muted())
+	if pos > 0 {
+		_ = sp.Seek(pos)
+		_ = st.ps.Seek(pos)
+	}
 	if st.playing.GetUntracked() {
 		_ = sp.Play()
 	}
+	st.updateBitInfo(dec.SampleRate(), dec.BitDepth(), dec.Channels())
+	st.ensureGaplessNext()
 }
 
 // stopStream 关闭当前流。
@@ -1071,4 +1149,112 @@ func (st *state) stopStream() {
 		st.stream = nil
 		st.streamTrackID = 0
 	}
+	st.preloadNextID = 0
+}
+
+// gaplessOn 读 Gapless 开关（默认开，R06 ②）。
+func (st *state) gaplessOn() bool {
+	return st.setSvc == nil || st.setSvc.Bool("gapless", true)
+}
+
+// bufferLatency 把缓冲帧数换算成输出延迟提示（R07 ③）。
+func bufferLatency(frames, sampleRate int) time.Duration {
+	if frames <= 0 || sampleRate <= 0 {
+		return 0
+	}
+	return time.Duration(frames) * time.Second / time.Duration(sampleRate)
+}
+
+// updateBitInfo 更新设置·音频组显示的输出协商值（R06 ①）。
+func (st *state) updateBitInfo(sr, bits, ch int) {
+	if st.bitInfo == nil {
+		return
+	}
+	if sr <= 0 {
+		st.bitInfo.Set("未输出")
+		return
+	}
+	bp := "bit-perfect 开"
+	if st.setSvc != nil && !st.setSvc.Bool("bitPerfect", true) {
+		bp = "bit-perfect 关"
+	}
+	st.bitInfo.Set(fmt.Sprintf("源 %d Hz / %d bit / %d 声道 → 输出 %d Hz / Float32 / %d 声道（%s）", sr, bits, ch, sr, ch, bp))
+}
+
+// clearPreload 丢弃尚未使用的 Gapless 下一曲预取。
+func (st *state) clearPreload() {
+	if st.stream != nil {
+		st.stream.ClearNext()
+	}
+	st.preloadNextID = 0
+}
+
+// ensureGaplessNext Gapless 预取：当前曲目播放中预开下一曲解码器喂同一输出流（R06 ②）。
+// 采样率/声道不一致时无法同流无缝，留给到点后的普通切歌。
+func (st *state) ensureGaplessNext() {
+	if st.ps == nil || st.stream == nil || st.preloadNextID != 0 || !st.gaplessOn() {
+		return
+	}
+	if !st.ps.Playing() {
+		return
+	}
+	next, ok := st.ps.PeekNext()
+	if !ok || next.Path == "" {
+		return
+	}
+	if _, err := os.Stat(next.Path); err != nil {
+		return
+	}
+	dec, err := audio.Open(next.Path)
+	if err != nil {
+		return
+	}
+	if dec.SampleRate() != st.stream.SampleRate() || dec.Channels() != st.stream.Channels() {
+		_ = dec.Close()
+		return
+	}
+	nextID := next.ID
+	st.preloadNextID = nextID
+	st.stream.SetNext(dec, func() { st.onGaplessAdvance(nextID) })
+}
+
+// onGaplessAdvance Gapless 无缝切轨回调（预取协程）→ 主线程同步内核与界面，不重建输出流。
+func (st *state) onGaplessAdvance(id int64) {
+	if st.scope == nil {
+		return
+	}
+	st.scope.Post(func() {
+		if st.ps == nil || st.stream == nil || st.preloadNextID != id {
+			return
+		}
+		_ = st.ps.Next()
+		if t, ok := st.ps.Current(); ok && t.ID == id {
+			st.streamTrackID = id // 流已无缝进入下一曲，阻止 syncFromPlayer 重建流
+			st.updateBitInfo(st.stream.SampleRate(), st.stream.BitDepth(), st.stream.Channels())
+		}
+		st.preloadNextID = 0
+		st.elapsed.Set(0)
+		st.syncFromPlayer()
+		st.ensureGaplessNext()
+		publishNowPlaying(st.scope, st)
+	})
+}
+
+// switchAudioDevice 切换输出设备并从原进度续播（R07 ③）。
+func switchAudioDevice(st *state, id string) {
+	if st.setSvc != nil {
+		_ = st.setSvc.Set("device", id)
+	}
+	if st.scope != nil {
+		_ = audio.Switch(st.scope, id)
+	}
+	if st.ps == nil || st.stream == nil {
+		return
+	}
+	t, ok := st.ps.Current()
+	if !ok || st.streamTrackID != t.ID {
+		return
+	}
+	pos := seekPos(st)
+	st.startStreamAt(t, pos)
 }
