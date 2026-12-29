@@ -25,6 +25,8 @@ type StreamPlayer struct {
 	muted    atomic.Bool
 	baseF    atomic.Int64 // Seek 时的输出帧基，Position 从其差值算
 	baseD    atomic.Int64 // Seek 目标毫秒，Position = baseD + 差值
+	seekMs   atomic.Int64 // seek 请求（毫秒），由 prefetch 协程消费执行
+	seekPend atomic.Bool
 }
 
 // NewStreamPlayer 建流式播放器并启动预取。
@@ -86,6 +88,7 @@ func (p *StreamPlayer) prefetch() {
 			return
 		default:
 		}
+		p.consumeSeek()
 		if !p.playing.Load() {
 			time.Sleep(20 * time.Millisecond)
 			continue
@@ -107,8 +110,9 @@ func (p *StreamPlayer) prefetch() {
 			}
 		}
 		if err == io.EOF {
-			p.ended.Store(true)
-			return
+			p.ended.Store(true) // 不退出：Seek 回退后无缝续读（ended 由 Seek 清零）
+			time.Sleep(30 * time.Millisecond)
+			continue
 		}
 		if err != nil {
 			return
@@ -129,17 +133,29 @@ func (p *StreamPlayer) Pause() {
 }
 
 // Seek 跳转（重置缓冲 + 定位解码器）。
+// Seek 清空缓冲并登记请求；真正的 dec.Seek 由 prefetch 协程串行执行
+// （避免与 dec.Read 数据竞争，SPSC 约定不破）。
 func (p *StreamPlayer) Seek(d time.Duration) error {
 	p.ring.Reset()
 	p.ended.Store(false)
-	if err := p.dec.Seek(d); err != nil {
-		return err
-	}
-	if f, _ := p.out.Position(); f >= 0 {
-		p.baseF.Store(f)
+	if p.out != nil {
+		if f, _ := p.out.Position(); f >= 0 {
+			p.baseF.Store(f)
+		}
 	}
 	p.baseD.Store(d.Milliseconds())
+	p.seekMs.Store(d.Milliseconds())
+	p.seekPend.Store(true)
+	p.consumeSeek() // 暂停/未起协程时也可即时生效（幂等）
 	return nil
+}
+
+// consumeSeek 若有待处理 seek 请求则对解码器执行（单一解码器触点）。
+func (p *StreamPlayer) consumeSeek() {
+	if !p.seekPend.CompareAndSwap(true, false) {
+		return
+	}
+	_ = p.dec.Seek(time.Duration(p.seekMs.Load()) * time.Millisecond)
 }
 
 // Ended 解码是否到末尾。
@@ -147,6 +163,9 @@ func (p *StreamPlayer) Ended() bool { return p.ended.Load() && p.ring.Available(
 
 // Position 已播放位置（取输出流帧数）。
 func (p *StreamPlayer) Position() time.Duration {
+	if p.out == nil { // 单测注入（无真实输出）：直接给 seek 目标位置
+		return time.Duration(p.baseD.Load()) * time.Millisecond
+	}
 	frames, _ := p.out.Position()
 	sr := p.dec.SampleRate()
 	if sr == 0 {

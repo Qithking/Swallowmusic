@@ -689,13 +689,18 @@ func progRow(st *state) core.Node {
 					if st.ps == nil {
 						return
 					}
-					if b, ok := progRef.Bounds(); ok && b.Size.Width > 0 {
-						frac := float32(e.Position.X) / float32(b.Size.Width)
-						frac = max(0, min(1, frac))
-						pos := time.Duration(float64(frac) * float64(st.total.Get()))
-						seekTo(st, pos)
-						st.elapsed.Set(pos)
+					b, ok := progRef.Bounds()
+					if !ok || b.Size.Width <= 0 {
+						return
 					}
+					frac := float32(e.Position.X) / float32(b.Size.Width)
+					frac = max(0, min(1, frac))
+					pos := time.Duration(float64(frac) * float64(st.total.Get()))
+					if e.Phase == core.GestureEnded { // R03② 松手才提交跳转
+						seekTo(st, pos)
+						return
+					}
+					st.elapsed.Set(pos) // 拖动中仅预览
 				},
 				Style: core.Style{
 					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(18),

@@ -64,6 +64,8 @@ type opusDecoder struct {
 	f    *os.File
 	tmp  []float32
 	pos  int
+	cur  int // d.tmp[0] 对应的 48k 样本位置
+	skip int // 待丢弃样本数（seek 前跳）
 }
 
 func newOpus(path string) (*opusDecoder, error) {
@@ -106,6 +108,17 @@ func (d *opusDecoder) Read(p []float32) (int, error) {
 			if err != nil || n <= 0 {
 				continue
 			}
+			if d.skip > 0 { // seek 前跳：整包/包头部丢弃
+				if n <= d.skip {
+					d.skip -= n
+					d.cur += n
+					continue
+				}
+				d.cur += d.skip
+				buf = buf[d.skip*d.ch:]
+				n -= d.skip
+				d.skip = 0
+			}
 			d.tmp = buf[:n*d.ch]
 			d.pos = 0
 		}
@@ -120,6 +133,19 @@ func (d *opusDecoder) Channels() int           { return d.ch }
 func (d *opusDecoder) BitDepth() int           { return 32 }
 func (d *opusDecoder) Close() error            { return d.f.Close() }
 func (d *opusDecoder) Duration() time.Duration { return 0 }
+
+// Seek 48k 样本粒度：回跳重建解码器从头跳，前跳解码丢弃（±1 包精度）。
 func (d *opusDecoder) Seek(t time.Duration) error {
-	return errors.New("audio: opus seek 待接")
+	target := int(t.Seconds() * 48000)
+	if target < d.cur {
+		nd, err := libopus.NewDecoder(48000, d.ch)
+		if err != nil {
+			return err
+		}
+		d.dec, d.idx, d.cur = nd, 0, 0
+	}
+	d.tmp, d.pos = d.tmp[:0], 0
+	d.skip = target - d.cur
+	d.cur = target
+	return nil
 }
