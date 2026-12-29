@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // mainView 是 rev.6.5 静态骨架主窗（420×660，浅色 + 青绿 accent 基线），
@@ -48,6 +49,53 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			}},
 			dropBanner(st),
 			dropOverlay(st.dropOver.Get),
+			msgNotify(st),
+			clearConfirmDialog(cx, st),
+		},
+	}
+}
+
+// msgNotify 是工具条动作的窗内轻提示（复用 V2 提示条样式；st.msg 4s 自清）。
+func msgNotify(st *state) core.Node {
+	return core.View{
+		TestID: "msg-bar",
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Position: core.Absolute, Bottom: core.Pt(44), Left: core.Pt(12), Right: core.Pt(12),
+				ZIndex: 52, Direction: core.Row, AlignItems: core.AlignCenter,
+				Padding:    core.Edges{Top: 6, Right: 10, Bottom: 6, Left: 10},
+				Background: core.RGB(cPanelRaised), BorderWidth: 1, BorderColor: colFocus(),
+				CornerRadius: 8, Shadows: shadowL2(),
+			}
+			if st.msg.Get() == "" {
+				s.Display = core.DisplayNone
+			}
+			return s
+		},
+		Children: []core.Node{
+			core.Text{ContentFunc: func() string { return st.msg.Get() },
+				Style: core.Style{FontSize: 11, Color: core.RGB(cText1)}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail},
+		},
+	}
+}
+
+// clearConfirmDialog 清空队列二次确认（R05 ③ 用户口径：需要用户确认）。
+func clearConfirmDialog(cx *core.Scope, st *state) core.Node {
+	return ui.Dialog{
+		Open:    st.confirmClear.Get,
+		Title:   "清空整个播放队列？",
+		OnClose: func() { st.confirmClear.Set(false) },
+		Children: []core.Node{core.Text{
+			Content: "清空后停止播放并显示空态（R05 ③）。音乐库不受影响。",
+			Style:   core.Style{FontSize: 12, Color: colText2(), LineHeight: 18},
+		}},
+		Footer: []core.Node{
+			ui.Button{TestID: "clearCancel", Text: "取消", OnPress: func() { st.confirmClear.Set(false) }},
+			ui.Button{TestID: "clearConfirm", Text: "清空队列", Variant: ui.ButtonDanger,
+				OnPress: func() {
+					st.confirmClear.Set(false)
+					st.clearQueueNow()
+				}},
 		},
 	}
 }
@@ -755,7 +803,7 @@ func panelList(cx *core.Scope, st *state) core.Node {
 		},
 		Children: []core.Node{
 			tabsRow(st),
-			listHead(),
+			listHead(st),
 			listBody(cx, st),
 			listTools(cx, st),
 		},
@@ -817,17 +865,47 @@ func tabsRow(st *state) core.Node {
 	}
 }
 
-// listHead 是列头：# / 标题·艺术家 / 格式 / 时长。
-func listHead() core.Node {
-	cell := func(label string, width core.Points, flex bool, align core.TextAlign) core.Node {
-		s := core.Style{FontSize: 10, Color: colText3(), TextAlign: align}
+// listHead 是列头（点击排序，R01 ②）：# / 标题·艺术家 / 格式 / 时长。
+func listHead(st *state) core.Node {
+	th := func(testID, label, column string, width core.Points, flex bool, align core.TextAlign) core.Node {
+		ts := core.Style{FontSize: 10, Color: colText3(), TextAlign: align}
 		if flex {
-			s.FlexGrow = 1
-			s.MinWidth = core.Pt(0)
+			ts.FlexGrow = 1
+			ts.MinWidth = core.Pt(0)
 		} else {
-			s.Width = core.Pt(width)
+			ts.Width = core.Pt(width)
 		}
-		return core.Text{Content: label, Style: s, MaxLines: 1}
+		return base.Button{
+			TestID:  testID,
+			OnPress: func(core.PressEvent) { st.setSort(column) },
+			StyleFunc: func() core.Style {
+				s := core.Style{
+					Direction: core.Row, AlignItems: core.AlignCenter,
+					Hover: &core.Style{Background: core.RGB(cSurface2)}, CornerRadius: 4,
+				}
+				s = s.Merge(ts)
+				return s
+			},
+			Children: []core.Node{core.Text{
+				ContentFunc: func() string {
+					s := st.sort.Get()
+					if s.Column != column {
+						return label
+					}
+					if s.Desc {
+						return label + " ↓"
+					}
+					return label + " ↑"
+				},
+				StyleFunc: func() core.Style {
+					if st.sort.Get().Column == column {
+						return core.Style{FontSize: 10, FontWeight: core.FontWeightSemibold, Color: core.RGB(cAccentHi), TextAlign: align}
+					}
+					return core.Style{FontSize: 10, Color: colText3(), TextAlign: align}
+				},
+				MaxLines: 1,
+			}},
+		}
 	}
 	return core.View{
 		TestID: "listHead",
@@ -836,10 +914,10 @@ func listHead() core.Node {
 			Padding: core.Edges{Left: 6, Right: 8},
 		}, colHairline()),
 		Children: []core.Node{
-			cell("#", 22, false, core.TextAlignCenter),
-			cell("标题 / 艺术家", 0, true, core.TextAlignStart),
-			cell("格式", 52, false, core.TextAlignCenter),
-			cell("时长", 38, false, core.TextAlignEnd),
+			th("thTrack", "#", "track_no", 22, false, core.TextAlignCenter),
+			th("thTitle", "标题 / 艺术家", "title", 0, true, core.TextAlignStart),
+			th("thFmt", "格式", "bitrate_kbps", 52, false, core.TextAlignCenter),
+			th("thDur", "时长", "duration_ms", 38, false, core.TextAlignEnd),
 		},
 	}
 }
@@ -890,8 +968,6 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 		row.Background = colAccentSoft12()
 		row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
 	} else {
-		hover := row
-		hover.Background = core.RGB(cListHover)
 		row.Hover = &core.Style{Background: core.RGB(cListHover)}
 	}
 
@@ -981,13 +1057,29 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 
 	return core.View{
 		TestID: "row-" + t.ID,
-		Style:  row,
+		// 选中行：1px accent 描边（原型 .row.sel = outline stroke-focus）。
+		StyleFunc: func() core.Style {
+			r := row
+			if st.selID.Get() == t.ID && !cur {
+				r.BorderWidth = 1
+				r.BorderColor = colFocus()
+			}
+			return r
+		},
 		OnPress: func(e core.PressEvent) {
-			if e.Clicks < 2 || st.ps == nil {
+			if st.ps == nil {
+				return
+			}
+			if e.Clicks == 1 {
+				st.selID.Set(t.ID) // 单击＝选中，不自动播（§4）
+				return
+			}
+			if e.Clicks < 2 {
 				return
 			}
 			if id, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
 				_ = st.ps.PlayOrEnqueue(id)
+				st.selID.Set(t.ID)
 				st.syncFromPlayer()
 				publishNowPlaying(st.scope, st)
 			}
@@ -1032,32 +1124,35 @@ func emptyState() core.Node {
 
 // listTools 是底部工具条：+ − ↑ ↓ list-x ｜ 快速搜索 ｜ 歌词开关。
 func listTools(cx *core.Scope, st *state) core.Node {
-	tbtn := func(testID string, svg *core.SVG, disabled bool, onPress func()) core.Node {
-		s := core.Style{
-			Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 7,
-			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
-			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-			Hover:  &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus()},
-			Active: &core.Style{Opacity: core.Alpha(0.88)},
-		}
-		if disabled {
-			s.Opacity = core.Alpha(0.38)
-			s.Hover = nil
-		}
+	tbtn := func(testID string, svg *core.SVG, disabled func() bool, onPress func()) core.Node {
 		return base.Button{
 			TestID:   TestIDOr(testID),
-			Disabled: func() bool { return disabled },
+			Disabled: disabled,
 			OnPress: func(e core.PressEvent) {
 				if onPress != nil {
 					onPress()
 				}
 			},
-			Style: s,
+			StyleFunc: func() core.Style {
+				s := core.Style{
+					Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 7,
+					Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover:  &core.Style{Background: core.RGB(cSurface2), BorderColor: colFocus()},
+					Active: &core.Style{Opacity: core.Alpha(0.88)},
+				}
+				if disabled() {
+					s.Opacity = core.Alpha(0.38)
+					s.Hover = nil
+				}
+				return s
+			},
 			Children: []core.Node{
 				core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(13), Height: core.Pt(13), Color: colText2()}},
 			},
 		}
 	}
+	needSel := func() bool { return st.selID.Get() == "" }
 
 	quickClear := base.Button{
 		TestID:  "quickClear",
@@ -1114,12 +1209,22 @@ func listTools(cx *core.Scope, st *state) core.Node {
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Edges{Top: 1},
 		},
 		Children: []core.Node{
-			tbtn("btnTbAdd", lucide.Plus(), false, nil),
-			tbtn("btnTbRemove", lucide.Minus(), true, nil),
+			tbtn("btnTbAdd", lucide.FolderPlus(), func() bool { return st.ls == nil }, func() {
+				// 用户口径（2026-12-29）：+ = 添加文件夹（同菜单「添加文件夹…」）
+				st.pickFolder()
+			}),
+			tbtn("btnTbRemove", lucide.Minus(), needSel, func() { st.tbRemove() }),
 			core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Background: core.RGB(cBorder), Margin: core.Edges{Left: 3, Right: 3}}},
-			tbtn("btnTbUp", lucide.ArrowUp(), true, nil),
-			tbtn("btnTbDown", lucide.ArrowDown(), true, nil),
-			tbtn("btnClearQueue", lucide.ListX(), false, nil),
+			tbtn("btnTbUp", lucide.ArrowUp(), needSel, func() { st.tbMoveSel(-1) }),
+			tbtn("btnTbDown", lucide.ArrowDown(), needSel, func() { st.tbMoveSel(1) }),
+			tbtn("btnClearQueue", lucide.ListX(), func() bool { return st.queue.Get() == nil || len(st.queue.Get()) == 0 }, func() {
+				// 清空当前 tab 列表 = 先弹确认（R05 ③ 用户口径）
+				if st.libView.GetUntracked() == "queue" {
+					st.confirmClear.Set(true)
+				} else {
+					st.clearQueueNow()
+				}
+			}),
 			core.View{
 				TestID: "quickBox",
 				Style: core.Style{

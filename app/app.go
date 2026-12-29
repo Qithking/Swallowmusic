@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -107,6 +108,11 @@ type state struct {
 	coverTrackID  int64                           // 封面已读的曲目
 	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
 	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
+	selID         *core.Signal[string]            // 列表选中行 id（工具条动作目标，R05）
+	sort          *core.Signal[storage.Sort]      // 列头排序（R01 ②，ui_state 持久化）
+	msg           *core.Signal[string]            // 窗内轻提示（工具条结果）
+	msgSeq        int                             // 提示去重复位计数
+	confirmClear  *core.Signal[bool]              // 清空队列确认弹窗开关（R05 ③）
 	setSvc        *settings.Service               // 设置读写（R13）
 	spectrumMode  *core.Signal[string]            // 频谱：on/play/off（R13，控绘制）
 	zebra         *core.Signal[bool]              // 交替行纹（R13）
@@ -181,6 +187,10 @@ func App(app *core.Scope, st *state) {
 	st.keys = hotkey.New(runtime.GOOS == "darwin")
 	st.hkRecording = core.NewSignal(app, "")
 	st.hkMsg = core.NewSignal(app, "")
+	st.selID = core.NewSignal(app, "")
+	st.sort = core.NewSignal(app, storage.Sort{})
+	st.msg = core.NewSignal(app, "")
+	st.confirmClear = core.NewSignal(app, false)
 	st.bitInfo = core.NewSignal(app, "未输出")
 	st.devList = core.NewSignalFunc(app, []audio.Device(nil), func(a, b []audio.Device) bool { return slices.Equal(a, b) })
 	st.queue = core.NewSignalFunc(app, []fakeTrack(nil), queueEqual)
@@ -201,6 +211,7 @@ func App(app *core.Scope, st *state) {
 		st.keys.UseCustom(hk)
 		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
 		st.zebra.Set(st.setSvc.Bool("zebra", true))
+		st.loadListSort() // R01 ②：列头排序跨启动保持（ui_state）
 		if fl, err := st.ls.Folders(); err == nil {
 			st.folders.Set(fl)
 		}
@@ -958,7 +969,13 @@ func (st *state) refreshQueue() {
 	case "fav":
 		view = storage.ViewFavs
 	}
-	list, err := storage.NewTrackRepo(db).Query(storage.QuerySpec{View: view, Search: st.query.GetUntracked()})
+	spec := storage.QuerySpec{View: view, Search: st.query.GetUntracked()}
+	if s := st.sort.GetUntracked(); s.Column != "" {
+		spec.Sort = s
+	} else if view == storage.ViewQueue {
+		spec.Sort = storage.Sort{Column: "position"} // 队列默认按入队位置（R05）
+	}
+	list, err := storage.NewTrackRepo(db).Query(spec)
 	if err != nil {
 		return
 	}
@@ -968,6 +985,249 @@ func (st *state) refreshQueue() {
 		views = append(views, viewTrack(t, t.ID == cur))
 	}
 	st.queue.Set(views)
+	// 选中行不在当前视图（被删/被滤）即清（工具条目标随之失效）
+	if id := st.selID.GetUntracked(); id != "" {
+		hit := false
+		for _, v := range views {
+			if v.ID == id {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			st.selID.Set("")
+		}
+	}
+}
+
+// setSort 列头排序：同键翻转方向，异键升序起（R01 ②）；落 ui_state 持久化。
+func (st *state) setSort(column string) {
+	cur := st.sort.GetUntracked()
+	next := storage.Sort{Column: column}
+	if cur.Column == column {
+		next = storage.Sort{Column: column, Desc: !cur.Desc}
+	}
+	st.sort.Set(next)
+	if db != nil {
+		_ = storage.NewUiStateRepo(db).Set("listSort", next)
+	}
+	st.refreshQueue()
+	label := map[string]string{"track_no": "曲目号", "title": "标题", "bitrate_kbps": "码率", "duration_ms": "时长"}[column]
+	dir := "升序"
+	if next.Desc {
+		dir = "降序"
+	}
+	st.notify("按" + label + dir + "排列（R01 ②）")
+}
+
+// loadListSort 启动恢复排序（ui_state.listSort，非法键丢弃；R02/R14 界面状态持久化）。
+func (st *state) loadListSort() {
+	if db == nil {
+		return
+	}
+	var s storage.Sort
+	if err := storage.NewUiStateRepo(db).GetInto("listSort", &s); err != nil || s.Column == "" {
+		return
+	}
+	ok := false
+	for _, c := range storage.SortColumns() {
+		if c == s.Column {
+			ok = true
+			break
+		}
+	}
+	if ok {
+		st.sort.Set(s)
+	}
+}
+
+// notify 窗内轻提示（复用 dropBanner 位置；4s 自动隐）。
+func (st *state) notify(text string) {
+	st.msgSeq++
+	st.msg.Set(text)
+	seq := st.msgSeq
+	st.scope.AfterFunc(4*time.Second, func() {
+		if st.msgSeq == seq && st.msg.GetUntracked() == text {
+			st.msg.Set("")
+		}
+	})
+}
+
+// tbAdd 工具条「+」：当前视图全部可播曲目入队（队列视图=整库补入去重，R05 ①）。
+func (st *state) tbAdd() {
+	if st.ps == nil || db == nil {
+		return
+	}
+	view := storage.ViewLibrary
+	if st.libView.GetUntracked() == "fav" {
+		view = storage.ViewFavs
+	}
+	list, err := storage.NewTrackRepo(db).Query(storage.QuerySpec{View: view})
+	if err != nil {
+		return
+	}
+	ids := make([]int64, 0, len(list))
+	for _, t := range list {
+		if !t.Stale && !t.Unsupported && t.DurationMS > 0 {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		st.notify("没有可加入的曲目：库为空或已全在队列")
+		return
+	}
+	before := map[int64]bool{}
+	for _, id := range st.ps.Queue() {
+		before[id] = true
+	}
+	fresh := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if !before[id] {
+			fresh = append(fresh, id)
+		}
+	}
+	if len(fresh) == 0 {
+		st.notify("队列已包含全部可播放曲目")
+		return
+	}
+	_ = st.ps.Enqueue(fresh)
+	st.syncFromPlayer()
+	st.refreshQueue()
+	st.notify("已把 " + strconv.Itoa(len(fresh)) + " 首加入队列（R05 ①）")
+}
+
+// tbRemove 工具条「−」：从当前 tab 列表移除选中曲目（R05）。
+func (st *state) tbRemove() {
+	id := st.selID.GetUntracked()
+	if id == "" {
+		st.notify("先单击选中一行，再移除")
+		return
+	}
+	tid, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || db == nil {
+		return
+	}
+	view := st.libView.GetUntracked()
+	if view == "queue" {
+		if pos := indexOfID(st.ps.Queue(), tid); pos >= 0 {
+			_ = st.ps.Remove(pos)
+		}
+		st.notify("已移出队列")
+	} else if view == "fav" {
+		_ = storage.NewFavRepo(db).Remove(tid)
+		st.notify("已取消收藏（音乐库保留该曲目）")
+	} else {
+		if tid == st.ps.CurrentID() {
+			st.notify("正在播放的曲目不能移除，先移出队列或播别的")
+			return
+		}
+		if err := storage.NewTrackRepo(db).Remove(tid); err != nil {
+			st.notify("移除失败：" + err.Error())
+			return
+		}
+		st.notify("已从音乐库移除（文件仍在磁盘，重扫会回来）")
+	}
+	st.selID.Set("")
+	st.syncFromPlayer()
+	st.refreshQueue()
+}
+
+// tbMoveSel 工具条「↑/↓」：队列内移动选中行（R05 ②）。
+func (st *state) tbMoveSel(delta int) {
+	if st.ps == nil || st.libView.GetUntracked() != "queue" {
+		st.notify("仅播放队列可调整顺序（R05 ②）")
+		return
+	}
+	id := st.selID.GetUntracked()
+	if id == "" {
+		st.notify("先单击选中一行，再上移 / 下移")
+		return
+	}
+	tid, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return
+	}
+	i := indexOfID(st.ps.Queue(), tid)
+	if i < 0 {
+		return
+	}
+	to := i + delta
+	if to < 0 {
+		st.notify("已经是第一首")
+		return
+	}
+	if to >= st.ps.Len() {
+		st.notify("已经是最后一首")
+		return
+	}
+	// player.Move 语义=「移除后插入到 to」：目标直接 i±1（原型 JS 的 +2 是其 splice 锚点差异）
+	_ = st.ps.Move(i, to)
+	st.syncFromPlayer()
+	st.refreshQueue()
+	if delta < 0 {
+		st.notify("已上移，按新顺序播放（R05 ②）")
+	} else {
+		st.notify("已下移，按新顺序播放（R05 ②）")
+	}
+}
+
+// clearQueueNow 确认后清空当前 tab 对应列表（R05 ③）。
+func (st *state) clearQueueNow() {
+	if st.ps == nil || db == nil {
+		return
+	}
+	switch st.libView.GetUntracked() {
+	case "queue":
+		_ = st.ps.Clear()
+		st.stopStream() // 清空即停流（R05 ③）
+		st.notify("队列已清空，播放已停止（R05 ③）")
+	case "fav":
+		ids, _ := storage.NewFavRepo(db).List()
+		for _, id := range ids {
+			_ = storage.NewFavRepo(db).Remove(id)
+		}
+		st.notify("已清空收藏列表（音乐库不受影响）")
+	default: // library：清空=移除库内全部条目记录（文件不动）
+		st.notify("音乐库不支持清空，请移除文件夹（设置·音乐库）")
+		return
+	}
+	st.selID.Set("")
+	st.syncFromPlayer()
+	st.refreshQueue()
+}
+
+// pickFolder 添加音乐文件夹（系统目录选择器 → AddFolder+Rescan，R01）。
+func (st *state) pickFolder() {
+	if st.ls == nil || st.scope == nil {
+		return
+	}
+	st.scope.PickDirectories(core.PickDirectoriesOptions{Multiple: true, Title: "选择音乐文件夹"}, func(dirs []core.Directory, err error) {
+		n := 0
+		for _, d := range dirs {
+			if d.Path == "" {
+				continue
+			}
+			if f, aerr := st.ls.AddFolder(d.Path); aerr == nil {
+				_ = st.ls.Rescan(f.ID)
+				n++
+			}
+		}
+		st.reloadFolders()
+		st.refreshQueue()
+		if n > 0 {
+			st.notify("已添加 " + strconv.Itoa(n) + " 个文件夹并扫描入库（R01 ①）")
+		}
+	})
+}
+
+// indexOfID 队列内查曲目位置（-1=不在）。
+func indexOfID(ids []int64, id int64) int {
+	for i, v := range ids {
+		if v == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // setMode 切播放模式（走内核）。

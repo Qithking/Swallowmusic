@@ -393,6 +393,18 @@ func (r *TrackRepo) MarkStaleByAbsence(folderID int64, seen map[string]bool) (in
 	return int(n), nil
 }
 
+// Remove 按 id 删除曲目行（R05 工具条「移除」）；queue_items/favs 经 FK CASCADE 同删。
+func (r *TrackRepo) Remove(id int64) error {
+	res, err := r.db.Exec(`DELETE FROM tracks WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("storage: 删除曲目 %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("storage: 曲目 %d 不存在", id)
+	}
+	return nil
+}
+
 // ClearStale 单点清除失效标记（扫描器确认文件仍在、但元数据未变而跳过 Upsert 时使用）。
 func (r *TrackRepo) ClearStale(id int64) error {
 	if _, err := r.db.Exec(`UPDATE tracks SET stale = 0 WHERE id = ?`, id); err != nil {

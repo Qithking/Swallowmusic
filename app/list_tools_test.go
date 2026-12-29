@@ -1,0 +1,289 @@
+package main
+
+import (
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+
+	"swallowmusic/internal/storage"
+)
+
+// R01②/R05 回归：列头点击排序（同列翻转、跨列重置、ui_state 持久）、
+// 行单击选中（sel 描边 + 工具条解禁）、清空队列二次确认。
+func TestListSortSelectConfirm(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	if st.ps == nil || db == nil {
+		t.Fatal("ps/db 未初始化")
+	}
+
+	// 队列默认按入队位置
+	if len(st.queue.Get()) < 3 {
+		t.Fatalf("演示队列不足：%d", len(st.queue.Get()))
+	}
+
+	// ── 排序：点「时长」列 → duration_ms 升序，行序按时长 ──
+	win.Press("id:thDur")
+	app.Settle()
+	if s := st.sort.GetUntracked(); s.Column != "duration_ms" || s.Desc {
+		t.Fatalf("点时长列后排序=%+v 应为 duration_ms 升序", s)
+	}
+	durs := []int{}
+	for _, f := range st.queue.Get() {
+		durs = append(durs, f.Dur)
+	}
+	for i := 1; i < len(durs); i++ {
+		if durs[i-1] > durs[i] {
+			t.Fatalf("时长升序失效：%v", durs)
+		}
+	}
+	// 表头文本带箭头（Text 在按钮的子文本节点）
+	txt := dumpText(win.Find("id:thDur"))
+	if !containsArrow(txt) {
+		t.Fatalf("thDur 未显示排序箭头：%q", txt)
+	}
+	// 同列再点 = 降序
+	win.Press("id:thDur")
+	app.Settle()
+	if s := st.sort.GetUntracked(); !s.Desc {
+		t.Fatal("同列二次点击应翻转降序")
+	}
+	if d := st.queue.Get(); len(d) > 1 && d[0].Dur < d[1].Dur {
+		t.Fatal("降序未生效")
+	}
+	// 跨列 = 新列升序
+	win.Press("id:thTitle")
+	app.Settle()
+	if s := st.sort.GetUntracked(); s.Column != "title" || s.Desc {
+		t.Fatalf("跨列应重置为新列升序：%+v", s)
+	}
+	// ui_state 持久化 + 新 state 恢复
+	var saved struct {
+		Column string
+		Desc   bool
+	}
+	if err := storageUIStateGet(t, "listSort", &saved); err != nil || saved.Column != "title" {
+		t.Fatalf("listSort 未持久化：%+v err=%v", saved, err)
+	}
+
+	// ── 选中：单击行 → selID + 描边 + −/↑/↓ 解禁（选非当前行，当前行是 eq 样式）──
+	rowID := ""
+	for _, f := range st.queue.Get() {
+		if !f.CurrentSong {
+			rowID = f.ID
+			break
+		}
+	}
+	if rowID == "" {
+		t.Fatal("无未播放行可测")
+	}
+	win.Press("id:row-" + rowID)
+	app.Settle()
+	if st.selID.GetUntracked() != rowID {
+		t.Fatalf("单击未选中：%q", st.selID.GetUntracked())
+	}
+	rv := win.Find("id:row-" + rowID)
+	if rv.Style.BorderWidth <= 0 {
+		t.Fatalf("选中行应有描边，bw=%v", rv.Style.BorderWidth)
+	}
+	for _, sel := range []string{"id:btnTbRemove", "id:btnTbUp", "id:btnTbDown"} {
+		if win.Find(sel).Props.Disabled {
+			t.Fatalf("%s 选中后应解禁", sel)
+		}
+	}
+	// 单击不切歌（§4 选中≠播放）：非当前行验证
+	nonCur := ""
+	for _, f := range st.queue.Get() {
+		if !f.CurrentSong {
+			nonCur = f.ID
+			break
+		}
+	}
+	if nonCur != "" && nonCur != rowID {
+		win.Press("id:titlebar") // 重置双击计数（间隔点别处）
+		app.Settle()
+		time.Sleep(400 * time.Millisecond)
+		curBefore := st.ps.CurrentID()
+		win.Press("id:row-" + nonCur)
+		app.Settle()
+		if st.ps.CurrentID() != curBefore {
+			t.Fatal("单击选中不应切歌")
+		}
+		if st.selID.GetUntracked() != nonCur {
+			t.Fatal("单击应选中该行")
+		}
+	}
+	// 双击行 → 播放且保持选中（问题3）
+	target := st.queue.Get()[1]
+	if !st.queue.Get()[1].CurrentSong {
+		time.Sleep(400 * time.Millisecond)
+		win.DoublePress("id:row-" + target.ID)
+		app.Settle()
+		if st.ps.CurrentID() != mustID(t, target.ID) {
+			t.Fatal("双击未播该行")
+		}
+		if st.selID.GetUntracked() != target.ID {
+			t.Fatal("双击后选中态应同步")
+		}
+	}
+
+	// ── 清空确认：queue tab 点 list-x → 弹窗 → 取消不动 / 确认清空停播 ──
+	win.Press("id:btnClearQueue")
+	app.Settle()
+	if !st.confirmClear.GetUntracked() {
+		t.Fatal("清空队列应先弹确认")
+	}
+	if st.ps.Len() == 0 {
+		t.Fatal("确认前不得清空")
+	}
+	win.Press("id:clearCancel")
+	app.Settle()
+	if st.confirmClear.GetUntracked() || st.ps.Len() == 0 {
+		t.Fatal("取消应关闭且不删")
+	}
+	win.Press("id:btnClearQueue")
+	app.Settle()
+	win.Press("id:clearConfirm")
+	app.Settle()
+	if n := st.ps.Len(); n != 0 {
+		t.Fatalf("确认后队列应为空，得 %d", n)
+	}
+	if st.ps.Playing() {
+		t.Fatal("清空后应停止播放（R05 ③）")
+	}
+	// 队列视图空态：工具条 list-x 禁用
+	if !win.Find("id:btnClearQueue").Props.Disabled {
+		t.Fatal("空列表时清空钮应禁用")
+	}
+}
+
+// tbRemove/tbMoveSel 后端动作（R05 ①②）：选中行移除/上移下移 + 边界提示。
+func TestToolbarMoveRemove(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	st.libView.Set("queue")
+	st.refreshQueue()
+	app.Settle()
+
+	q := st.ps.Queue()
+	if len(q) < 3 {
+		t.Fatalf("队列不足：%d", len(q))
+	}
+	mid := strconv.FormatInt(q[1], 10)
+	win.Press("id:row-" + mid)
+	app.Settle()
+	if st.selID.GetUntracked() != mid {
+		t.Fatal("未选中")
+	}
+	// 上移 → 首位
+	win.Press("id:btnTbUp")
+	app.Settle()
+	if st.ps.Queue()[0] != q[1] {
+		t.Fatalf("上移后首位应为目标：%v", st.ps.Queue())
+	}
+	// 首位再上移 → 提示且不变
+	before := append([]int64(nil), st.ps.Queue()...)
+	win.Press("id:btnTbUp")
+	app.Settle()
+	if len(st.msg.GetUntracked()) == 0 {
+		t.Fatal("边界应提示")
+	}
+	after := st.ps.Queue()
+	if len(before) != len(after) {
+		t.Fatal("边界上移不应改动队列")
+	}
+	// 下移回原序（move(i, i+2)）
+	win.Press("id:btnTbDown")
+	app.Settle()
+	if st.ps.Queue()[1] != q[1] {
+		t.Fatalf("下移后应回到第 2 位：%v", st.ps.Queue())
+	}
+	// 移除：选中行出队，队列长度 -1
+	win.Press("id:btnTbRemove")
+	app.Settle()
+	for _, id := range st.ps.Queue() {
+		if id == q[1] {
+			t.Fatal("− 后选中曲目应出队")
+		}
+	}
+	if st.selID.GetUntracked() != "" {
+		t.Fatal("移除后选中应清除")
+	}
+	if st.msg.GetUntracked() == "" {
+		t.Fatal("动作应给出提示")
+	}
+}
+
+// ── helpers ──
+func q0st(ts []fakeTrack) []int64 {
+	out := make([]int64, 0, len(ts))
+	for _, t := range ts {
+		id, _ := strconv.ParseInt(t.ID, 10, 64)
+		out = append(out, id)
+	}
+	return out
+}
+
+func mustID(t *testing.T, s string) int64 {
+	t.Helper()
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func containsArrow(s string) bool {
+	for _, r := range s {
+		if r == '↑' || r == '↓' {
+			return true
+		}
+	}
+	return false
+}
+
+func storageUIStateGet(t *testing.T, key string, out any) error {
+	t.Helper()
+	return storage.NewUiStateRepo(db).GetInto(key, out)
+}
+
+func TestListSortRestore(t *testing.T) {
+	dir := t.TempDir()
+	st := &state{dataDir: dir}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+	st.setSort("duration_ms")
+	want := st.sort.GetUntracked()
+	app.Settle()
+
+	// 模拟重启：同目录新 state，排序应从 ui_state 恢复
+	st2 := &state{dataDir: dir}
+	app2 := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st2) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app2.Settle()
+	if got := st2.sort.GetUntracked(); got != want {
+		t.Fatalf("重启后排序应恢复：得 %+v 期望 %+v", got, want)
+	}
+}
+
+// dumpText 收集节点及后代的可见文本。
+func dumpText(v *nsgotest.View) string {
+	if v == nil {
+		return ""
+	}
+	s := v.Text
+	for _, c := range v.Children {
+		s += dumpText(c)
+	}
+	return s
+}
