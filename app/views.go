@@ -462,6 +462,7 @@ func nowInfo(st *state) core.Node {
 
 // nowCtrl 是播放控制行：随机 / 上一首 / 播放暂停 / 下一首 / 模式 + 音量。
 func nowCtrl(st *state) core.Node {
+	var volRef core.Ref
 	circleBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, size core.Points, iconSize core.Points, bordered bool, onPress func()) core.Node {
 		return base.Button{
 			TestID: testID,
@@ -556,7 +557,7 @@ func nowCtrl(st *state) core.Node {
 				s.Width = core.Pct(0)
 				s.Background = colText3()
 			} else {
-				s.Width = core.Pct(62)
+				s.Width = core.Pct(float32(st.volume.Get()))
 				s.Gradients = accentFill()
 			}
 			return s
@@ -576,13 +577,52 @@ func nowCtrl(st *state) core.Node {
 				Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(70), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Margin: core.Edges{Left: 2}},
 				Children: []core.Node{
 					core.View{
-						TestID: "volBar",
-						Style: core.Style{
-							FlexGrow: 1, MinWidth: core.Pt(46), Height: core.Pt(5), CornerRadius: 999,
-							Background: core.RGB(cSurface2), Overflow: core.Hidden,
-							Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+						TestID: "volHit",
+						Ref:    &volRef,
+						OnPress: func(e core.PressEvent) {
+							if st.ps == nil {
+								return
+							}
+							if b, ok := volRef.Bounds(); ok && b.Size.Width > 0 {
+								frac := float32(e.Position.X) / float32(b.Size.Width)
+								frac = max(0, min(1, frac))
+								_ = st.ps.SetVolume(int(frac * 100))
+								if st.stream != nil {
+									st.stream.SetVolume(frac)
+									st.volume.Set(st.ps.Volume())
+								}
+								st.syncFromPlayer()
+							}
 						},
-						Children: []core.Node{volFill},
+						OnPan: func(e core.PanEvent) {
+							if st.ps == nil {
+								return
+							}
+							if b, ok := volRef.Bounds(); ok && b.Size.Width > 0 {
+								frac := float32(e.Position.X) / float32(b.Size.Width)
+								frac = max(0, min(1, frac))
+								_ = st.ps.SetVolume(int(frac * 100))
+								st.volume.Set(int(frac * 100))
+								if st.stream != nil {
+									st.stream.SetVolume(frac)
+								}
+							}
+						},
+						Style: core.Style{
+							FlexGrow: 1, MinWidth: core.Pt(46), Height: core.Pt(18),
+							Direction: core.Column, JustifyContent: core.JustifyCenter,
+						},
+						Children: []core.Node{
+							core.View{
+								TestID: "volBar",
+								Style: core.Style{
+									Height: core.Pt(5), CornerRadius: 999,
+									Background: core.RGB(cSurface2), Overflow: core.Hidden,
+									Shadows: []core.BoxShadow{{Inset: true, Spread: 1, Color: colHairline()}},
+								},
+								Children: []core.Node{volFill},
+							},
+						},
 					},
 					base.Button{
 						TestID: "btnVolIcon",

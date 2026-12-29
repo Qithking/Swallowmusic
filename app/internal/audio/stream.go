@@ -67,7 +67,9 @@ func (p *StreamPlayer) render(buf []float32) int {
 }
 
 // SetVolume 设音量 0..1（R03 ③）。
-func (p *StreamPlayer) SetVolume(v float32) { p.volume.Store(math.Float32bits(v)) }
+func (p *StreamPlayer) SetVolume(v float32) {
+	p.volume.Store(math.Float32bits(v))
+}
 
 // SetMuted 静音（R03）。
 func (p *StreamPlayer) SetMuted(m bool) { p.muted.Store(m) }

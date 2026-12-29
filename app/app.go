@@ -68,6 +68,7 @@ type state struct {
 	fav     *core.Signal[bool]
 	mode    *core.Signal[int] // fakeModes 索引
 	muted   *core.Signal[bool]
+	volume  *core.Signal[int]
 	query   *core.Signal[string]
 
 	lyricOpen *core.Signal[bool]
@@ -145,6 +146,7 @@ func App(app *core.Scope, st *state) {
 	st.fav = core.NewSignal(app, false) // 定稿 R02 截图：当前曲目未点亮收藏
 	st.mode = core.NewSignal(app, 0)
 	st.muted = core.NewSignal(app, false)
+	st.volume = core.NewSignal(app, 100)
 	st.query = core.NewSignal(app, "")
 	st.libView = core.NewSignal(app, "queue")
 	st.spectrumMode = core.NewSignal(app, "on")
@@ -777,6 +779,7 @@ func (st *state) syncFromPlayer() {
 	st.playing.Set(st.ps.Playing())
 	st.mode.Set(modeIndex(st.ps.Mode()))
 	st.muted.Set(st.ps.Muted())
+	st.volume.Set(st.ps.Volume())
 	st.elapsed.Set(st.ps.Position())
 	if t, ok := st.ps.Current(); ok {
 		st.title.Set(t.Title)
