@@ -87,10 +87,13 @@ func TestDockRegions(t *testing.T) {
 	win := app.Surface("index:0")
 	app.Settle()
 
-	// 默认 [["now","list"],["lyric"]]：panelList 在主窗；歌词独立。
+	// 默认 [["now","list"],["lyric"]]：panelList 在主窗；歌词独立；初始歌词窗不显示。
 	g := st.dockGroups.GetUntracked()
 	if !inMainGroup(g, regionList) || inMainGroup(g, regionLyric) {
 		t.Fatalf("默认为：默认组合应为播放+列表合并、歌词独立，得 %v", g)
+	}
+	if st.lyricOpen.GetUntracked() {
+		t.Fatal("初始歌词窗应不显示（lyricOpen=false）")
 	}
 	if findID(win, "panelList") == nil {
 		t.Fatal("默认主窗应含 panelList")

@@ -254,8 +254,8 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 			snap.Region, snap.Host = region, regionNow
 			return snap, true
 		}
-		// 列表独立 + 歌词独立 → 拖近歌词窗成并排组（对称路径）
-		if !paired && st.lyricOpen.GetUntracked() && !inMainGroup(g, regionLyric) && st.lyric != nil {
+		// 列表独立 + 歌词独立 → 拖近歌词窗成并排组（对称路径；与歌词窗显隐无关）
+		if !paired && !inMainGroup(g, regionLyric) && st.lyric != nil {
 			snap, hit := computeSnap(st.currentFrame("list"), st.currentFrame("lyric"), mainW, soloListH)
 			if hit {
 				snap.Region, snap.Host = region, regionLyric
@@ -554,7 +554,7 @@ func (st *state) applyDock() {
 		if listInNow && st.listOpen.GetUntracked() {
 			h = mainH
 		}
-		if lyricInNow && st.lyricOpen.GetUntracked() {
+		if lyricInNow {
 			w = dockedWideW
 		}
 		st.markAppMove("main", desktop.WindowFrame{X: f.X, Y: f.Y, Width: w, Height: h})

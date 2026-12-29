@@ -179,7 +179,7 @@ func App(app *core.Scope, st *state) {
 	st.zebra = core.NewSignal(app, true)
 	st.setGroup = core.NewSignal(app, "appearance")
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
-	st.lyricOpen = core.NewSignal(app, true)
+	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
 	st.listOpen = core.NewSignal(app, true)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
 	st.dropOver = core.NewSignal(app, false)

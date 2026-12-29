@@ -24,7 +24,7 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			if inMainGroup(g, regionList) && st.listOpen.Get() {
 				h = mainH
 			}
-			if inMainGroup(g, regionLyric) && st.lyricOpen.Get() {
+			if inMainGroup(g, regionLyric) {
 				w = dockedWideW
 			}
 			return core.Style{
@@ -71,7 +71,7 @@ func mainView(cx *core.Scope, st *state) core.Node {
 			},
 			// 右列：歌词并入态（300px 侧列，加宽不加高，03 #16）。
 			core.Show{When: func() bool {
-				return st.lyricOpen.Get() && inMainGroup(st.dockGroups.Get(), regionLyric)
+				return inMainGroup(st.dockGroups.Get(), regionLyric)
 			}, Then: func(c *core.Scope) core.Node {
 				return lyricColumn(st)
 			}},
