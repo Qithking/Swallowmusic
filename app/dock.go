@@ -195,17 +195,21 @@ func (st *state) snapRelease(key string) bool {
 			ng = append(ng, grp)
 		}
 	}
-	if hit.Host == regionList {
-		li := groupOf(ng, regionList)
-		if li < 0 {
+	switch hit.Host {
+	case regionNow:
+		// 已在上面的循环并入首组
+	case regionList, regionLyric:
+		// 并入另一区域所在组；normGroups 统一规范为左列表右歌词
+		hi := groupOf(ng, hit.Host)
+		if hi < 0 {
 			return false
 		}
-		ng[li] = append(ng[li], regionLyric) // 统一左列表右歌词
+		ng[hi] = append(append([]string{}, ng[hi]...), members...)
 	}
 	st.setGroups(ng)
 	switch hit.Host {
-	case regionList:
-		st.notify("已磁吸：歌词区域 与列表窗并排（左列表右歌词，03 #10）")
+	case regionList, regionLyric:
+		st.notify("已磁吸：列表与歌词 并排（左列表右歌词，03 #10）")
 	default:
 		name := map[string]string{regionList: "列表区域", regionLyric: "歌词区域"}[hit.Region]
 		if len(members) > 1 {
@@ -217,9 +221,9 @@ func (st *state) snapRelease(key string) bool {
 	return true
 }
 
-// snapAtRelease 对释放位置做一次吸附判定（用户规则 2026-12-29）：
+// snapAtRelease 对释放位置做一次吸附判定（用户规则 2026-12-29，对称吸附）：
 //
-//	· 列表窗 → 只吸主窗；与歌词并排时整组并入
+//	· 列表窗 → 吸主窗；列表独立且歌词也独立时，拖近歌词窗 → 成 [list,lyric] 并排组
 //	· 歌词窗 → 与列表并排时整组可吸主窗；列表在主窗时吸主窗；
 //	  列表独立时吸列表窗成并排组；不得脱离列表单独吸主窗。
 func (st *state) snapAtRelease(key string) (snapTarget, bool) {
@@ -235,47 +239,55 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 	if inMainGroup(g, region) {
 		return snapTarget{}, false // 已并入主窗（独立窗隐藏，不会被拖）
 	}
-	withList := false
+	// paired：所在组已是 [list,lyric] 并排组（组内含另一区域）
+	paired := false
 	for _, r := range g[idx] {
-		if r == regionList {
-			withList = true
+		if r != region && (r == regionList || r == regionLyric) {
+			paired = true
 		}
 	}
 	switch region {
 	case regionList:
+		// 先判主窗吸附
 		snap, hit := computeSnap(st.currentFrame("list"), st.currentFrame("main"), mainW, soloListH)
-		if !hit {
-			return snapTarget{}, false
-		}
-		snap.Region, snap.Host = region, regionNow
-		return snap, true
-	case regionLyric:
-		if withList {
-			// 并排组：拖任一侧靠近主窗 → 整组并入
-			snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("main"), lyricW, lyricH)
-			if !hit {
-				return snapTarget{}, false
-			}
+		if hit {
 			snap.Region, snap.Host = region, regionNow
 			return snap, true
+		}
+		// 列表独立 + 歌词独立 → 拖近歌词窗成并排组（对称路径）
+		if !paired && st.lyricOpen.GetUntracked() && !inMainGroup(g, regionLyric) && st.lyric != nil {
+			snap, hit := computeSnap(st.currentFrame("list"), st.currentFrame("lyric"), mainW, soloListH)
+			if hit {
+				snap.Region, snap.Host = region, regionLyric
+				return snap, true
+			}
+		}
+		return snapTarget{}, false
+	case regionLyric:
+		if paired {
+			// 并排组：拖任一侧靠近主窗 → 整组并入
+			snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("main"), lyricW, lyricH)
+			if hit {
+				snap.Region, snap.Host = region, regionNow
+				return snap, true
+			}
 		}
 		if inMainGroup(g, regionList) {
 			snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("main"), lyricW, lyricH)
-			if !hit {
-				return snapTarget{}, false
+			if hit {
+				snap.Region, snap.Host = region, regionNow
+				return snap, true
 			}
-			snap.Region, snap.Host = region, regionNow
-			return snap, true
 		}
 		if st.list == nil || !st.listOpen.GetUntracked() || groupOf(g, regionList) < 0 {
 			return snapTarget{}, false
 		}
 		snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("list"), lyricW, lyricH)
-		if !hit {
-			return snapTarget{}, false
+		if hit {
+			snap.Region, snap.Host = region, regionList
+			return snap, true
 		}
-		snap.Region, snap.Host = region, regionList
-		return snap, true
+		return snapTarget{}, false
 	}
 	return snapTarget{}, false
 }
@@ -341,34 +353,10 @@ func (st *state) dockWatchTick() {
 	}
 }
 
-// maybeDetachPair 并排组松手后：被拖窗与搭档间距超 detachDist → 自动拆组
-// （用户规则 2026-12-29：双窗被原生拖开即解散；两窗均可见才判定，避免隐藏窗误拆）。
+// maybeDetachPair 并排组松手后自动拆组。
+// #19 口径：并排态歌词窗隐藏、列表窗位置由用户放置，无稳定锚位可判，
+// 故不自动拆组（需要时用磁吸钮拆），避免误伤用户摆放的位置。
 func (st *state) maybeDetachPair(key string) {
-	g := st.dockGroups.GetUntracked()
-	region := map[string]string{"list": regionList, "lyric": regionLyric}[key]
-	if region == "" || !inLyricListGroup(g) || inMainGroup(g, regionList) {
-		return
-	}
-	if !st.listOpen.GetUntracked() || !st.lyricOpen.GetUntracked() {
-		return
-	}
-	lf, yf := st.currentFrame("list"), st.currentFrame("lyric")
-	moved, anchor := lf, yf
-	if region == regionLyric {
-		moved, anchor = yf, lf
-	}
-	dx := moved.X - (anchor.X + mainW)
-	dy := moved.Y - anchor.Y
-	if dx < 0 {
-		dx = -dx
-	}
-	if dy < 0 {
-		dy = -dy
-	}
-	if dx > detachDist || dy > detachDist {
-		st.detachRegion(region)
-		st.notify("已分离：" + regionName(region) + " 与搭档窗拉开（03 #10）")
-	}
 }
 
 // watchFrame 观察用几何：平台报的（Move 且非零）优先，回落 frames 表。
@@ -546,20 +534,20 @@ func (st *state) setGroups(groups [][]string) {
 	st.applyDock()
 }
 
-// applyDock 按当前组合调整三窗尺寸/位置/显隐（用户规则 2026-12-29 四形态）：
-// · 全独立 / 并排：主窗 420×196；列表窗在主窗下方 sepGap；歌词窗贴列表窗右侧 dockGap
-//
-//	（两态几何一致，e↔d 切换窗口零挪动，仅逻辑成组）；
-//
-// · 默认（播放+列表）：主窗 420×660；列表窗隐藏；歌词窗贴主窗右侧 sepGap；
+// applyDock 按当前组合调整三窗尺寸/显隐（用户规则 2026-12-29 #19 + 窗口独立口径）：
+// · 全独立：主窗 420×196；列表窗 420 宽（位置保持用户所放）；歌词窗位置保持用户所放；
+// · 并排（list+lyric 同组未并入主窗）：主窗 420×196；列表窗加宽 720 含歌词右列（位置不变）；
+//   歌词独立窗隐藏；
+// · 默认（播放+列表）：主窗 420×660；列表窗隐藏；歌词窗位置保持用户所放；
 // · 全合并：主窗 720×660；两独立窗隐藏。
+// 任何磁吸/分离只改尺寸与显隐，不主动挪动窗口位置（避免跳来跳去）。
 func (st *state) applyDock() {
 	g := st.dockGroups.GetUntracked()
 	lyricInNow := inMainGroup(g, regionLyric)
 	listInNow := inMainGroup(g, regionList)
-	listWinVisible := !listInNow && st.listOpen.GetUntracked()
+	paired := inLyricListGroup(g) && !lyricInNow
 
-	// 主窗几何：先读现框保位置，改尺寸。
+	// 主窗：只改尺寸，位置保持现帧。
 	if st.main != nil {
 		f := st.currentFrame("main")
 		w, h := core.Points(mainW), core.Points(soloNowH)
@@ -571,38 +559,29 @@ func (st *state) applyDock() {
 		}
 		st.markAppMove("main", desktop.WindowFrame{X: f.X, Y: f.Y, Width: w, Height: h})
 	}
-	mf := st.currentFrame("main")
 
-	// 列表窗：并入主窗或 F2 收起 → 隐藏；否则独立可见（主窗下方 sepGap，宽度不变）。
+	// 列表窗：并入主窗或 F2 收起 → 隐藏；否则只改尺寸（并排加宽 720），位置保持现帧。
 	if st.list != nil {
 		if listInNow || !st.listOpen.GetUntracked() {
 			st.list.Hide()
 		} else {
+			f := st.currentFrame("list")
+			lw := core.Points(mainW)
+			if paired {
+				lw = dockedWideW
+			}
 			st.markAppMove("list", desktop.WindowFrame{
-				X: mf.X, Y: mf.Y + mf.Height + sepGap,
-				Width: core.Points(mainW), Height: core.Points(soloListH),
+				X: f.X, Y: f.Y, Width: lw, Height: core.Points(soloListH),
 			})
 			st.list.Show()
 		}
 	}
 
-	// 歌词窗：并入主窗或关闭 → 隐藏；否则贴列表窗右侧（跟随列表），
-	// 列表不可见（在主窗内或收起）时回落贴主窗右侧。
+	// 歌词窗：并入主窗 / 并排融入列表窗 / 关闭 → 隐藏；否则仅显示，位置保持用户所放。
 	if st.lyric != nil {
-		if lyricInNow || !st.lyricOpen.GetUntracked() {
+		if lyricInNow || paired || !st.lyricOpen.GetUntracked() {
 			st.lyric.Hide()
-		} else if listWinVisible {
-			lf := st.currentFrame("list")
-			st.markAppMove("lyric", desktop.WindowFrame{
-				X: lf.X + core.Points(mainW) + dockGap, Y: lf.Y,
-				Width: core.Points(lyricW), Height: core.Points(lyricH),
-			})
-			st.lyric.Show()
 		} else {
-			st.markAppMove("lyric", desktop.WindowFrame{
-				X: mf.X + mf.Width + sepGap, Y: mf.Y,
-				Width: core.Points(lyricW), Height: core.Points(lyricH),
-			})
 			st.lyric.Show()
 		}
 	}

@@ -108,48 +108,70 @@ func lyricColumn(st *state) core.Node {
 }
 
 // listView 是列表区域独立窗（分离态，03 #10）：自带标题栏 + panelList。
+// 并排态（list+lyric 同组且未并入主窗，#19）：加宽到 720，右侧融进歌词列，
+// 歌词独立窗隐藏。
 func listView(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		TestID: "list-root",
-		Style: core.Style{
-			Width: core.Pt(mainW), Height: core.Pt(soloListH),
-			Direction: core.Column, Position: core.Relative,
-			Background: core.RGB(cWinBg), BorderWidth: 1,
-			BorderColor: core.RGB(cBorder), CornerRadius: 14, Overflow: core.Hidden,
+		StyleFunc: func() core.Style {
+			w := core.Points(mainW)
+			if inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric) {
+				w = dockedWideW
+			}
+			return core.Style{
+				Width: core.Pt(w), Height: core.Pt(soloListH),
+				Direction: core.Row, Position: core.Relative,
+				Background: core.RGB(cWinBg), BorderWidth: 1,
+				BorderColor: core.RGB(cBorder), CornerRadius: 14, Overflow: core.Hidden,
+			}
 		},
 		Children: []core.Node{
 			core.View{
-				TestID:  "barList",
-				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-				Style: bottomDivider(core.Style{
-					Height: core.Pt(34), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7,
-					Padding: core.Edges{Left: 10, Right: 10}, Background: core.RGB(cPanel),
-				}, colHairline()),
+				TestID: "list-col",
+				Style: core.Style{
+					Width: core.Pt(mainW), FlexShrink: core.NoShrink,
+					Direction: core.Column, MinHeight: core.Pt(0),
+				},
 				Children: []core.Node{
-					core.Icon{TestID: "listLogo", SVG: lucide.ListMusic(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
-					core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
-					core.View{Style: core.Style{FlexGrow: 1}},
-					base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
-						StyleFunc: func() core.Style {
-							s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
-							if dockedState(st.dockGroups.Get(), regionList) {
-								s.Background = colAccentSoft()
-							}
-							return s
+					core.View{
+						TestID:  "barList",
+						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+						Style: bottomDivider(core.Style{
+							Height: core.Pt(34), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7,
+							Padding: core.Edges{Left: 10, Right: 10}, Background: core.RGB(cPanel),
+						}, colHairline()),
+						Children: []core.Node{
+							core.Icon{TestID: "listLogo", SVG: lucide.ListMusic(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cAccent)}},
+							core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
+							core.View{Style: core.Style{FlexGrow: 1}},
+							base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
+								StyleFunc: func() core.Style {
+									s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
+									if dockedState(st.dockGroups.Get(), regionList) {
+										s.Background = colAccentSoft()
+									}
+									return s
+								},
+								Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
+									c := core.RGB(cIcon)
+									if dockedState(st.dockGroups.Get(), regionList) {
+										c = core.RGB(cAccentHi)
+									}
+									return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+								}}}},
+							base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
+								Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
+								Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
 						},
-						Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
-							c := core.RGB(cIcon)
-							if dockedState(st.dockGroups.Get(), regionList) {
-								c = core.RGB(cAccentHi)
-							}
-							return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
-						}}}},
-					base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
-						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
-						Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
+					},
+					panelList(cx, st),
 				},
 			},
-			panelList(cx, st),
+			core.Show{When: func() bool {
+				return inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric)
+			}, Then: func(c *core.Scope) core.Node {
+				return lyricColumn(st)
+			}},
 		},
 	}
 }
