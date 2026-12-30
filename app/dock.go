@@ -68,9 +68,7 @@ func (st *state) frameOf(key string) desktop.WindowFrame {
 	return st.frames[key]
 }
 
-// markAppMove 应用主动摆位：记几何、重置观察基线并加 1 秒免疫窗——
-// 用户反馈（2026-12-29）「分离后又吸回来 / 拖列表歌词跟着吸」根因即应用自挪被
-// 观察器误判为用户拖拽松手。
+// markAppMove 应用主动摆位：记几何并对齐观察基线（非拖拽自挪不触发吸附，无需时间免疫窗）。
 func (st *state) markAppMove(key string, f desktop.WindowFrame) {
 	f.Move = false
 	if st.frames == nil {
@@ -79,12 +77,8 @@ func (st *state) markAppMove(key string, f desktop.WindowFrame) {
 	if st.lastSeen == nil {
 		st.lastSeen = map[string]desktop.WindowFrame{}
 	}
-	if st.ignoreUntil == nil {
-		st.ignoreUntil = map[string]time.Time{}
-	}
 	st.frames[key] = f
 	st.lastSeen[key] = f
-	st.ignoreUntil[key] = time.Now().Add(time.Second)
 	if st.watching != nil {
 		st.watching[key+".moving"] = false
 	}
@@ -140,8 +134,15 @@ func computeSnap(drag, main desktop.WindowFrame, dragW, dragH core.Points) (snap
 		gap      core.Points
 		overlap  core.Points
 	}
-	rx0, rx1 := drag.X, drag.X+dragW
-	ry0, ry1 := drag.Y, drag.Y+dragH
+	dw, dh := drag.Width, drag.Height
+	if dw <= 0 {
+		dw = dragW
+	}
+	if dh <= 0 {
+		dh = dragH
+	}
+	rx0, rx1 := drag.X, drag.X+dw
+	ry0, ry1 := drag.Y, drag.Y+dh
 	mx0, mx1 := main.X, main.X+main.Width
 	my0, my1 := main.Y, main.Y+main.Height
 	xOverlap := min(rx1, mx1) - max(rx0, mx0)
@@ -174,7 +175,13 @@ func computeSnap(drag, main desktop.WindowFrame, dragW, dragH core.Points) (snap
 
 // snapRelease 对 key 当前几何做一次松手吸附判定；命中→并入宿主。返回是否并入。
 func (st *state) snapRelease(key string) bool {
-	hit, ok := st.snapAtRelease(key)
+	var hit snapTarget
+	var ok bool
+	if key == "main" {
+		hit, ok = st.snapAtMainRelease()
+	} else {
+		hit, ok = st.snapAtRelease(key)
+	}
 	if !ok {
 		return false
 	}
@@ -295,9 +302,27 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 	return snapTarget{}, false
 }
 
-// watchDock 原生拖拽 + 静止检测（用户 2026-12-29 口径：释放才判定、过程零干预）。
-// 标题栏保持系统 WindowDragOn（原生拖拽无抖动）；轮询区域窗位置，检测到
-// 「移动中→连续两轮静止」≈ 松手，对最终位置跑一次 snapRelease。
+// snapAtMainRelease 拖主窗松手判定（03 #21）：仅允许把贴近主窗的独立列表（或列表+歌词并排组）
+// 并入主窗（①/④），或列表已在主窗时把贴近的独立歌词并入主窗（②）；禁止主窗单独吸歌词。
+func (st *state) snapAtMainRelease() (snapTarget, bool) {
+	g := st.dockGroups.GetUntracked()
+	mainF := st.currentFrame("main")
+	if !inMainGroup(g, regionList) && st.list != nil && st.listOpen.GetUntracked() {
+		if snap, hit := computeSnap(st.currentFrame("list"), mainF, mainW, soloListH); hit {
+			snap.Region, snap.Host = regionList, regionNow
+			return snap, true
+		}
+	}
+	if inMainGroup(g, regionList) && !inMainGroup(g, regionLyric) && st.lyric != nil && st.lyricOpen.GetUntracked() {
+		if snap, hit := computeSnap(st.currentFrame("lyric"), mainF, lyricW, lyricH); hit {
+			snap.Region, snap.Host = regionLyric, regionNow
+			return snap, true
+		}
+	}
+	return snapTarget{}, false
+}
+
+// watchDock 原生拖拽（WindowDragOn）+ 左键按住状态检测：按住移动只记录几何，松开才判定一次。
 func (st *state) watchDock() {
 	st.scope.AfterFunc(120*time.Millisecond, func() {
 		st.dockWatchTick()
@@ -305,28 +330,31 @@ func (st *state) watchDock() {
 	})
 }
 
-// dockWatchTick 观察一拍（纯步进，headless 可直测）：
-// 几何取「平台读回优先、frames 兜底」——真机跟系统读回，headless 由测试写 frames。
+// dockWatchTick 观察一拍（纯步进）：主窗/列表/歌词三窗实时位置同步进 frames（尺寸由 markAppMove 维护）；
+// 仅「本窗左键按住期间发生位移，随后左键松开」才触发 snapRelease（真·释放才判，过程零干预）。
 func (st *state) dockWatchTick() {
-	for _, key := range []string{"lyric", "list"} {
-		if !st.watching[key+".on"] {
-			continue
-		}
-		region := map[string]string{"lyric": regionLyric, "list": regionList}[key]
-		if inMainGroup(st.dockGroups.GetUntracked(), region) {
-			continue // 已并入（窗隐藏）
-		}
+	if st.watching == nil {
+		st.watching = map[string]bool{}
+	}
+	if st.lastSeen == nil {
+		st.lastSeen = map[string]desktop.WindowFrame{}
+	}
+	g := st.dockGroups.GetUntracked()
+	for _, key := range []string{"main", "lyric", "list"} {
 		w := st.windowOf(key)
-		if w == nil {
+		if w == nil || w.Scope() == nil {
 			continue
 		}
-		if time.Now().Before(st.ignoreUntil[key]) {
-			// 应用刚自挪过该窗：刷新基线不判移动（防分离摆位被误读成拖拽）。
-			if w := st.windowOf(key); w != nil {
-				if f := w.Frame(); f.Move && (f.X != 0 || f.Y != 0) {
-					st.lastSeen[key] = f
-				}
-			}
+		watchable := w.Visible()
+		switch key {
+		case "list":
+			watchable = watchable && !inMainGroup(g, regionList) && st.listOpen.GetUntracked()
+		case "lyric":
+			watchable = watchable && !inMainGroup(g, regionLyric) && !inLyricListGroup(g) && st.lyricOpen.GetUntracked()
+		}
+		if !watchable {
+			st.watching[key+".held"] = false
+			st.watching[key+".moving"] = false
 			continue
 		}
 		cur := st.watchFrame(key)
@@ -335,31 +363,31 @@ func (st *state) dockWatchTick() {
 		}
 		prev, had := st.lastSeen[key]
 		st.lastSeen[key] = cur
-		if !had {
-			continue
+		if st.frames == nil {
+			st.frames = map[string]desktop.WindowFrame{}
 		}
-		if prev.X != cur.X || prev.Y != cur.Y {
-			st.watching[key+".moving"] = true
-			st.stillCount[key] = 0
-			st.frames[key] = cur
-			continue
+		f := st.frames[key]
+		f.X, f.Y, f.Move = cur.X, cur.Y, false
+		if f.Width == 0 && cur.Width != 0 {
+			f.Width, f.Height = cur.Width, cur.Height
 		}
-		if st.watching[key+".moving"] {
-			st.stillCount[key]++
-			if st.stillCount[key] >= 2 { // 移动后连续两拍静止 ≈ 松手（释放才判，过程零干预）
-				st.watching[key+".moving"] = false
-				if !st.snapRelease(key) {
-					st.maybeDetachPair(key) // 未吸命中：并排组被拖开则解散
-				}
+		st.frames[key] = f
+
+		held := core.MouseButtonHeld(w.Scope(), core.MouseButtonLeft)
+		if held {
+			st.watching[key+".held"] = true
+			if had && (prev.X != cur.X || prev.Y != cur.Y) {
+				st.watching[key+".moving"] = true
 			}
+			continue
+		}
+		released := st.watching[key+".held"] && st.watching[key+".moving"]
+		st.watching[key+".held"] = false
+		st.watching[key+".moving"] = false
+		if released {
+			st.snapRelease(key)
 		}
 	}
-}
-
-// maybeDetachPair 并排组松手后自动拆组。
-// #19 口径：并排态歌词窗隐藏、列表窗位置由用户放置，无稳定锚位可判，
-// 故不自动拆组（需要时用磁吸钮拆），避免误伤用户摆放的位置。
-func (st *state) maybeDetachPair(key string) {
 }
 
 // watchFrame 观察用几何：平台报的（Move 且非零）优先，回落 frames 表。
@@ -374,21 +402,22 @@ func (st *state) watchFrame(key string) desktop.WindowFrame {
 
 // startDockWatch 装配完成后启动拖拽观察（App() 尾部调用一次）。
 
-// armWatch 在区域窗显示时启动跟踪（移动检测起点）。
+// armWatch 在区域窗显示时重置跟踪基线。
 func (st *state) armWatch(key string) {
 	if st.watching == nil {
 		st.watching = map[string]bool{}
-		st.stillCount = map[string]int{}
+	}
+	if st.lastSeen == nil {
+		st.lastSeen = map[string]desktop.WindowFrame{}
 	}
 	w := st.windowOf(key)
 	if w == nil {
 		return
 	}
-	if f := w.Frame(); f.Move && (f.X != 0 || f.Y != 0) {
-		st.frames[key] = f
-	}
-	st.watching[key+".moving"] = true
-	st.stillCount[key] = 0
+	f := st.currentFrame(key)
+	st.lastSeen[key] = f
+	st.watching[key+".moving"] = false
+	st.watching[key+".held"] = false
 }
 
 // windowOf key→Window。
@@ -754,15 +783,20 @@ func (st *state) mergeToListRegion(listIdx int) {
 	st.setGroups(ng)
 }
 
-// startDockWatch 启动区域窗拖拽观察循环（原生 WindowDrag + 静止检测，无自绘跟手）。
+// startDockWatch 启动窗口拖拽观察循环（原生 WindowDrag + 左键按住/松开状态，无自绘跟手）。
 func (st *state) startDockWatch() {
 	if st.watching == nil {
 		st.watching = map[string]bool{}
-		st.stillCount = map[string]int{}
+	}
+	if st.lastSeen == nil {
 		st.lastSeen = map[string]desktop.WindowFrame{}
 	}
-	// 观察未并入主窗的区域窗（独立态才可拖来吸附）。
-	st.watching["lyric.on"] = true
-	st.watching["list.on"] = true
+	for _, k := range []string{"main", "lyric", "list"} {
+		st.watching[k+".on"] = true
+		// 预热开启平台窗口级鼠标按键追踪（MouseButtonHeld 惰性订阅）。
+		if w := st.windowOf(k); w != nil && w.Scope() != nil {
+			_ = core.MouseButtonsDown(w.Scope())
+		}
+	}
 	st.watchDock()
 }

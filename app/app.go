@@ -114,10 +114,8 @@ type state struct {
 	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
 	dockGroups    *core.Signal[[][]string]        // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
 	frames        map[string]desktop.WindowFrame  // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
-	watching      map[string]bool                 // 区域窗拖拽跟踪态（原生拖+静止检测）
-	stillCount    map[string]int                  // 连续静止轮数（≥2≈松手）
+	watching      map[string]bool                 // 窗口拖拽跟踪态（左键按住 held / 按住期间已位移 moving）
 	lastSeen      map[string]desktop.WindowFrame  // 观察上一拍几何
-	ignoreUntil   map[string]time.Time            // 应用自挪窗免疫窗（观察器不判，防自吸）
 	dragKey       string                          // 兼容保留（接管拖拽已废）
 
 	selID        *core.Signal[string]       // 列表选中行 id（工具条动作目标，R05）
