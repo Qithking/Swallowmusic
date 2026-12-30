@@ -12,9 +12,10 @@ func TestQueueRowPlayingStyleFollowsCurrentTrack(t *testing.T) {
 	app.Settle()
 
 	accent := colAccentSoft12()
+	accentSel := colAccentSoft()
 	isPlayingStyle := func(id string) bool {
 		n := win.Find("id:row-" + id)
-		return n != nil && n.Style.Background == accent
+		return n != nil && (n.Style.Background == accent || n.Style.Background == accentSel)
 	}
 
 	q := st.queue.Get()

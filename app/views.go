@@ -1335,21 +1335,35 @@ func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 	id := item().ID
 
 	curFlag := func() bool { return item().CurrentSong }
+	selFlag := func() bool { return st.libView.Get() == "queue" && st.selID != nil && st.selID.Get() == id }
 	rowStyle := func() core.Style {
 		cur := curFlag()
+		sel := selFlag()
 		row := core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
 			MinHeight: core.Pt(38), Padding: core.Edges{Top: 3, Right: 8, Bottom: 3, Left: 6},
 			CornerRadius: 6,
 		}
-		if !cur && index()%2 == 1 && st.zebra != nil && st.zebra.Get() {
+		if !cur && !sel && index()%2 == 1 && st.zebra != nil && st.zebra.Get() {
 			row.Background = core.RGB(cListAlt)
 		}
 		if cur {
-			row.Background = colAccentSoft12()
+			if sel {
+				row.Background = colAccentSoft()
+			} else {
+				row.Background = colAccentSoft12()
+			}
 			row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+			if sel {
+				row.Shadows = append(row.Shadows, core.BoxShadow{Offset: core.Point{X: 2}, Color: core.RGB(0x5A6B86), Inset: true})
+			}
 		} else {
-			row.Hover = &core.Style{Background: core.RGB(cListHover)}
+			if sel {
+				row.Background = core.RGB(cListSel)
+				row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(0x5A6B86), Inset: true}}
+			} else {
+				row.Hover = &core.Style{Background: core.RGB(cListHover)}
+			}
 		}
 		return row
 	}
@@ -1506,15 +1520,19 @@ func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 
 	return core.View{
 		TestID: "row-" + id,
-		// 选中行不再绘制描边（用户 2026-12-30：列表只保留播放行样式，不要选中态外观）；
-		// selID 仍记录单击目标供底部工具条移除/上移/下移使用（不可见）。
+		// 选中行使用独立浅蓝底 + 灰蓝左条，不再用描边；播放行仍保留 accent 样式。
+		// selID 记录单击目标，供底部工具条移除/上移/下移明确作用对象。
 		StyleFunc: rowStyle,
 		OnPress: func(e core.PressEvent) {
 			if st.ps == nil {
 				return
 			}
 			if e.Clicks == 1 {
-				st.selID.Set(id) // 单击＝选中，不自动播（§4）
+				if st.libView.GetUntracked() == "queue" {
+					st.selID.Set(id) // 仅播放队列单击＝选中，不自动播（§4）
+				} else {
+					st.selID.Set("") // 其他页签的选中对工具条动作无效，不保留
+				}
 				return
 			}
 			if e.Clicks < 2 {
@@ -1522,7 +1540,11 @@ func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 			}
 			if idNum, err := strconv.ParseInt(id, 10, 64); err == nil {
 				_ = st.ps.PlayOrEnqueue(idNum)
-				st.selID.Set(id)
+				if st.libView.GetUntracked() == "queue" {
+					st.selID.Set(id)
+				} else {
+					st.selID.Set("")
+				}
 				st.syncFromPlayer()
 				publishNowPlaying(st.scope, st)
 			}

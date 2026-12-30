@@ -72,7 +72,7 @@ func TestListSortSelectConfirm(t *testing.T) {
 		t.Fatalf("listSort 未持久化：%+v err=%v", saved, err)
 	}
 
-	// ── 选中：单击行 → selID + −/↑/↓ 解禁；不绘制选中描边（只保留播放行样式）──
+	// ── 选中：单击行 → selID + −/↑/↓ 解禁；绘制独立选中底色，不用描边 ──
 	rowID := ""
 	for _, f := range st.queue.Get() {
 		if !f.CurrentSong {
@@ -90,7 +90,10 @@ func TestListSortSelectConfirm(t *testing.T) {
 	}
 	rv := win.Find("id:row-" + rowID)
 	if rv.Style.BorderWidth != 0 {
-		t.Fatalf("选中行不应再有描边，bw=%v", rv.Style.BorderWidth)
+		t.Fatalf("选中行不应使用描边，bw=%v", rv.Style.BorderWidth)
+	}
+	if rv.Style.Background != core.RGB(cListSel) {
+		t.Fatalf("选中行应有独立底色：得 %#v，期望 %#v", rv.Style.Background, core.RGB(cListSel))
 	}
 	for _, sel := range []string{"id:btnTbUp", "id:btnTbDown"} {
 		if win.Find(sel).Props.Disabled {
@@ -163,6 +166,66 @@ func TestListSortSelectConfirm(t *testing.T) {
 	// 队列视图空态：工具条 list-x 禁用
 	if !win.Find("id:btnClearQueue").Props.Disabled {
 		t.Fatal("空列表时清空钮应禁用")
+	}
+}
+
+// 回归（真机反馈）：播放队列需要独立选中状态，避免上移/下移不知道目标行。
+// 当前播放行仍保留 accent 播放样式；被选中时只增强底色/左条，不抢掉播放识别。
+func TestQueueSelectedRowStyle(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	app.Post(func() { st.libView.Set("queue"); st.refreshQueue() })
+	app.Settle()
+
+	q := st.queue.Get()
+	if len(q) < 3 {
+		t.Fatalf("队列不足：%d", len(q))
+	}
+	curID, selID := "", ""
+	for _, f := range q {
+		if f.CurrentSong && curID == "" {
+			curID = f.ID
+		} else if selID == "" {
+			selID = f.ID
+		}
+	}
+	if curID == "" || selID == "" {
+		t.Fatal("测试需要当前行与非当前行")
+	}
+	win.Press("id:row-" + selID)
+	app.Settle()
+	if got := win.Find("id:row-" + selID).Style.Background; got != core.RGB(cListSel) {
+		t.Fatalf("非当前选中行底色 = %#v，期望 %#v", got, core.RGB(cListSel))
+	}
+	if got := win.Find("id:row-" + curID).Style.Background; got != colAccentSoft12() {
+		t.Fatalf("当前播放行不应被选中态改变：得 %#v", got)
+	}
+
+	// 单击当前播放行：仍保持播放行识别，但选中态应可见（更强的 accent 底）。
+	// 用队列页签重置双击计数，避免标题栏中心被列表「分离」悬浮钮遮挡。
+	win.Press("id:tabQueue")
+	app.Settle()
+	time.Sleep(400 * time.Millisecond)
+	win.Press("id:row-" + curID)
+	app.Settle()
+	if got := win.Find("id:row-" + curID).Style.Background; got != colAccentSoft() {
+		t.Fatalf("当前播放且选中的行底色 = %#v，期望 %#v", got, colAccentSoft())
+	}
+
+	// 其他页签不显示选中态：切到音乐库后点行，不应出现队列选中底色。
+	win.Press("id:tabLibrary")
+	app.Settle()
+	libID := st.queue.Get()[0].ID
+	win.Press("id:row-" + libID)
+	app.Settle()
+	if st.selID.GetUntracked() != "" {
+		t.Fatalf("音乐库不应保留选中态：%q", st.selID.GetUntracked())
+	}
+	if got := win.Find("id:row-" + libID).Style.Background; got == core.RGB(cListSel) {
+		t.Fatalf("音乐库行不应显示队列选中底色：%#v", got)
 	}
 }
 

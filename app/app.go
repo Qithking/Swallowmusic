@@ -1087,6 +1087,9 @@ func (st *state) refreshQueue() {
 	for _, t := range list {
 		views = append(views, viewTrack(t, t.ID == cur, favSet[t.ID]))
 	}
+	if st.libView.GetUntracked() != "queue" && st.selID.GetUntracked() != "" {
+		st.selID.Set("") // 选中态只服务播放队列的上移/下移，其他页签不保留无效选中
+	}
 	st.queue.Set(views)
 	if st.fav != nil && cur != 0 {
 		st.fav.Set(favSet[cur])
