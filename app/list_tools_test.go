@@ -226,6 +226,49 @@ func TestToolbarMoveRemove(t *testing.T) {
 	}
 }
 
+// 回归（真机反馈「播放队列时点击上移下移按钮无效」）：队列按标题排序时，
+// 上移下移虽然改了播放队列，但列表仍按标题排序显示，行不会动。
+// 修复：队列内移动后恢复默认队列顺序（position），界面行随上移/下移可见变化。
+func TestToolbarMoveVisibleWhenSortedByColumn(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+	st.libView.Set("queue")
+	st.setSort("title") // 触发真实故障条件：列表按标题排
+	app.Settle()
+
+	q := st.ps.Queue()
+	if len(q) < 3 {
+		t.Fatalf("队列不足：%d", len(q))
+	}
+	mid := strconv.FormatInt(q[len(q)-1], 10) // 选末位，上移后应换到前一位且可见
+	win.Press("id:row-" + mid)
+	app.Settle()
+	win.Press("id:btnTbUp")
+	app.Settle()
+
+	// 排序已恢复为队列默认顺序，列表视图模型行序 = 播放队列顺序
+	if s := st.sort.GetUntracked(); s.Column != "" {
+		t.Fatalf("上移后应恢复队列默认顺序，仍按 %q 排序", s.Column)
+	}
+	views := st.queue.Get()
+	ids := st.ps.Queue()
+	if len(views) != len(ids) {
+		t.Fatalf("列表行数 %d ≠ 队列长度 %d", len(views), len(ids))
+	}
+	for i, id := range ids {
+		if views[i].ID != strconv.FormatInt(id, 10) {
+			t.Fatalf("第 %d 行应为队列第 %d 项：得 %s 期望 %d（列表未随上移更新）", i, i, views[i].ID, id)
+		}
+	}
+	// 被选曲目从末位移到倒数第二位
+	if got := ids[len(ids)-2]; strconv.FormatInt(got, 10) != mid {
+		t.Fatalf("上移未生效：%v", ids)
+	}
+}
+
 // ── helpers ──
 func q0st(ts []fakeTrack) []int64 {
 	out := make([]int64, 0, len(ts))

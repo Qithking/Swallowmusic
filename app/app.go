@@ -139,9 +139,11 @@ type state struct {
 	msgSeq       int                        // 提示去重复位计数
 	confirmClear *core.Signal[bool]         // 清空队列确认弹窗开关（R05 ③）
 	setSvc       *settings.Service          // 设置读写（R13）
+	setRev       *core.Signal[int]          // 设置变更版本号（设置窗控件响应式刷新）
 	spectrumMode *core.Signal[string]       // 频谱：on/play/off（R13，控绘制）
 	zebra        *core.Signal[bool]         // 交替行纹（R13）
 	dockEnabled  *core.Signal[bool]         // 支持磁吸开关（外观设置）
+	libBusy      *core.Signal[string]       // 音乐库扫描/重建进行中提示（空=空闲）
 	setGroup     *core.Signal[string]
 	sleep        *sleep.Timer // 睡眠定时（R20）
 	folders      *core.Signal[[]storage.Folder]
@@ -200,6 +202,8 @@ func App(app *core.Scope, st *state) {
 	st.zebra = core.NewSignal(app, true)
 	st.dockEnabled = core.NewSignal(app, true)
 	st.setGroup = core.NewSignal(app, "appearance")
+	st.setRev = core.NewSignal(app, 0)
+	st.libBusy = core.NewSignal(app, "")
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
 	st.listOpen = core.NewSignal(app, true)
@@ -324,7 +328,7 @@ func App(app *core.Scope, st *state) {
 				return
 			}
 		}
-		_ = st.setSvc.Set("device", "")
+		st.saveSetting("device", "")
 		if t, ok := st.ps.Current(); ok && st.stream != nil && st.streamTrackID == t.ID {
 			st.startStreamAt(t, seekPos(st))
 		}
@@ -629,7 +633,7 @@ func cycleSpectrum(app *core.Scope, st *state) {
 	}
 	st.spectrumMode.Set(next)
 	if st.setSvc != nil {
-		_ = st.setSvc.Set("spectrum", next)
+		st.saveSetting("spectrum", next)
 	}
 	_ = app
 }
@@ -1146,7 +1150,12 @@ func (st *state) loadListSort() {
 // notify 窗内轻提示（复用 dropBanner 位置；4s 自动隐）。
 func (st *state) notify(text string) {
 	st.msgSeq++
-	st.msg.Set(text)
+	if st.msg != nil {
+		st.msg.Set(text)
+	}
+	if st.scope == nil || st.msg == nil {
+		return
+	}
 	seq := st.msgSeq
 	st.scope.AfterFunc(4*time.Second, func() {
 		if st.msgSeq == seq && st.msg.GetUntracked() == text {
@@ -1350,13 +1359,25 @@ func (st *state) tbMoveSel(delta int) {
 	}
 	// player.Move 语义=「移除后插入到 to」：目标直接 i±1（原型 JS 的 +2 是其 splice 锚点差异）
 	_ = st.ps.Move(i, to)
+	// 队列视图若仍按列排序（如标题/时长），上移下移只改播放顺序、界面行不会移动，
+	// 用户看起来像按钮无效；移动后恢复队列默认顺序（position），让结果立即可见。
+	resetSort := st.sort.GetUntracked().Column != ""
+	if resetSort {
+		st.sort.Set(storage.Sort{})
+		if db != nil {
+			_ = storage.NewUiStateRepo(db).Set("listSort", storage.Sort{})
+		}
+	}
 	st.syncFromPlayer()
 	st.refreshQueue()
-	if delta < 0 {
-		st.notify("已上移，按新顺序播放（R05 ②）")
-	} else {
-		st.notify("已下移，按新顺序播放（R05 ②）")
+	msg := "已上移，按新顺序播放（R05 ②）"
+	if delta > 0 {
+		msg = "已下移，按新顺序播放（R05 ②）"
 	}
+	if resetSort {
+		msg = "已恢复队列顺序，" + msg
+	}
+	st.notify(msg)
 }
 
 // clearQueueNow 确认后清空当前 tab 对应列表（R05 ③）。
@@ -1390,21 +1411,16 @@ func (st *state) pickFolder() {
 		return
 	}
 	st.scope.PickDirectories(core.PickDirectoriesOptions{Multiple: true, Title: "选择音乐文件夹"}, func(dirs []core.Directory, err error) {
-		n := 0
+		if err != nil {
+			return
+		}
+		paths := make([]string, 0, len(dirs))
 		for _, d := range dirs {
-			if d.Path == "" {
-				continue
-			}
-			if f, aerr := st.ls.AddFolder(d.Path); aerr == nil {
-				_ = st.ls.Rescan(f.ID)
-				n++
+			if d.Path != "" {
+				paths = append(paths, d.Path)
 			}
 		}
-		st.reloadFolders()
-		st.refreshQueue()
-		if n > 0 {
-			st.notify("已添加 " + strconv.Itoa(n) + " 个文件夹并扫描入库（R01 ①）")
-		}
+		st.addFolderPaths(paths)
 	})
 }
 
@@ -1456,19 +1472,19 @@ func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 				return
 			}
 			cx.PickDirectories(core.PickDirectoriesOptions{Multiple: true, Title: "选择音乐文件夹"}, func(dirs []core.Directory, err error) {
+				if err != nil {
+					return
+				}
+				paths := make([]string, 0, len(dirs))
 				for _, d := range dirs {
-					if d.Path == "" {
-						continue
-					}
-					if f, aerr := st.ls.AddFolder(d.Path); aerr == nil {
-						_ = st.ls.Rescan(f.ID)
+					if d.Path != "" {
+						paths = append(paths, d.Path)
 					}
 				}
-				st.reloadFolders()
-				st.refreshQueue()
+				st.addFolderPaths(paths)
 			})
 		}},
-		{Label: "重新扫描", OnSelect: func() { st.rescanAll() }},
+		{Label: "重新扫描", OnSelect: func() { st.rescanAllAsync() }},
 		{Label: "睡眠定时", Items: []core.MenuItem{ // R20 待 4-C
 			{Label: "15 分钟"}, {Label: "30 分钟"}, {Label: "45 分钟"},
 			{Label: "60 分钟"}, {Label: "90 分钟"}, {Separator: true}, {Label: "关闭"},
@@ -1493,9 +1509,60 @@ func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 	cx.PopupMenu(items, at, nil)
 }
 
+// cfgRev 在响应式渲染/求值中读取设置版本号，使控件随设置变更刷新。
+func (st *state) cfgRev() {
+	if st.setRev != nil {
+		st.setRev.Get()
+	}
+}
+
+// bumpSetRev 通知设置窗控件重新求值（写入设置后调用）。
+func (st *state) bumpSetRev() {
+	if st.setRev != nil {
+		st.setRev.Set(st.setRev.GetUntracked() + 1)
+	}
+}
+
+// cfgString/cfgBool/cfgInt 是设置窗响应式读取：读版本号信号 + 内存缓存取值。
+func (st *state) cfgString(key, def string) string {
+	st.cfgRev()
+	if st.setSvc == nil {
+		return def
+	}
+	return st.setSvc.String(key, def)
+}
+
+func (st *state) cfgBool(key string, def bool) bool {
+	st.cfgRev()
+	if st.setSvc == nil {
+		return def
+	}
+	return st.setSvc.Bool(key, def)
+}
+
+func (st *state) cfgInt(key string, def int) int {
+	st.cfgRev()
+	if st.setSvc == nil {
+		return def
+	}
+	return st.setSvc.Int(key, def)
+}
+
+// saveSetting 写入设置并通知设置窗控件刷新（R13 ① 即时生效）。
+func (st *state) saveSetting(key string, v any) bool {
+	ok := true
+	if st.setSvc != nil {
+		if err := st.setSvc.Set(key, v); err != nil {
+			ok = false
+		}
+	}
+	st.bumpSetRev()
+	return ok
+}
+
 // themeIdx/specIdx 设置控件当前下标。
 func themeIdx(st *state) int {
-	switch st.setSvc.String("theme", "system") {
+	switch st.cfgString("theme", "system") {
 	case "light":
 		return 1
 	case "dark":
@@ -1524,7 +1591,7 @@ func (st *state) reloadFolders() {
 	}
 }
 
-// rescanAll 重新扫描全部音乐库文件夹（R01 ④）。
+// rescanAll 重新扫描全部音乐库文件夹（R01 ④，同步版本；UI 入口走 rescanAllAsync）。
 func (st *state) rescanAll() {
 	if st.ls == nil {
 		return
@@ -1538,6 +1605,140 @@ func (st *state) rescanAll() {
 	}
 	st.reloadFolders()
 	st.refreshQueue()
+}
+
+// runLibraryTask 在后台线程执行耗时的音乐库操作（扫描/重建），完成后回主线程刷新界面。
+// 同一时刻只允许一个任务（libBusy 非空时忽略新请求），避免重复扫描与 UI 阻塞。
+func (st *state) runLibraryTask(label string, fn func() string) {
+	if st.libBusy != nil && st.libBusy.GetUntracked() != "" {
+		return
+	}
+	if st.libBusy != nil {
+		st.libBusy.Set(label)
+	}
+	finish := func(msg string) {
+		if st.libBusy != nil {
+			st.libBusy.Set("")
+		}
+		st.reloadFolders()
+		st.refreshQueue()
+		if msg != "" {
+			st.notify(msg)
+		}
+	}
+	if st.scope == nil {
+		finish(fn())
+		return
+	}
+	go func() {
+		msg := fn()
+		st.scope.Post(func() { finish(msg) })
+	}()
+}
+
+// addFolderPaths 后台添加音乐文件夹并扫描入库（AddFolder 内部已含扫描，不重复 Rescan）。
+func (st *state) addFolderPaths(paths []string) {
+	if st.ls == nil || len(paths) == 0 {
+		return
+	}
+	clean := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if p != "" {
+			clean = append(clean, p)
+		}
+	}
+	if len(clean) == 0 {
+		return
+	}
+	st.runLibraryTask("正在扫描音乐库…", func() string {
+		n := 0
+		for _, p := range clean {
+			if _, err := st.ls.AddFolder(p); err == nil {
+				n++
+			}
+		}
+		if n > 0 {
+			return "已添加 " + strconv.Itoa(n) + " 个文件夹并扫描入库（R01 ①）"
+		}
+		return ""
+	})
+}
+
+// rescanAllAsync 后台重新扫描全部音乐库文件夹（UI 入口，不阻塞界面）。
+func (st *state) rescanAllAsync() {
+	if st.ls == nil {
+		return
+	}
+	st.runLibraryTask("正在重新扫描音乐库…", func() string {
+		fl, err := st.ls.Folders()
+		if err != nil {
+			return ""
+		}
+		for _, f := range fl {
+			_ = st.ls.Rescan(f.ID)
+		}
+		return "重新扫描完成"
+	})
+}
+
+// rebuildDBAsync 后台执行数据库完整性检查与损坏重建（R14 ②）。
+func (st *state) rebuildDBAsync() {
+	if db == nil {
+		return
+	}
+	st.runLibraryTask("正在检查并重建数据库…", func() string {
+		res, err := db.CheckAndRebuild()
+		if err != nil {
+			return "重建数据库失败：" + err.Error()
+		}
+		if res.Rebuilt {
+			return "数据库已重建（原库已备份），音乐库需重新扫描"
+		}
+		return "数据库检查通过，无需重建"
+	})
+}
+
+// resetSettingsDefaults 恢复全部默认设置（R13 ③）并即时同步到运行态。
+func (st *state) resetSettingsDefaults() {
+	if st.setSvc == nil {
+		return
+	}
+	if err := st.setSvc.Reset(); err != nil {
+		st.notify("恢复默认设置失败：" + err.Error())
+		return
+	}
+	if st.keys != nil {
+		st.keys.ResetAll()
+	}
+	if st.spectrumMode != nil {
+		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
+	}
+	if st.zebra != nil {
+		st.zebra.Set(st.setSvc.Bool("zebra", true))
+	}
+	if st.dockEnabled != nil {
+		st.dockEnabled.Set(st.setSvc.Bool("dockEnabled", true))
+	}
+	if st.hkRecording != nil {
+		st.hkRecording.Set("")
+	}
+	if st.hkMsg != nil {
+		st.hkMsg.Set("已恢复全部默认设置")
+	}
+	if st.ps != nil {
+		_ = st.ps.SetMode(player.Mode(st.setSvc.String("defaultMode", "order")))
+		st.syncFromPlayer()
+		if st.stream != nil {
+			st.stream.SetGapless(st.setSvc.Bool("gapless", true))
+			if t, ok := st.ps.Current(); ok {
+				st.startStreamAt(t, seekPos(st))
+			}
+		}
+	}
+	st.refreshQueue()
+	st.applyDock()
+	st.bumpSetRev()
+	st.notify("已恢复全部默认设置")
 }
 
 // sleepAction 读设置的到点动作。
@@ -1770,7 +1971,7 @@ func (st *state) startStreamAt(t storage.Track, pos time.Duration) {
 		opts.Device = ""
 		open()
 		if err == nil && st.setSvc != nil {
-			_ = st.setSvc.Set("device", "")
+			st.saveSetting("device", "")
 		}
 	}
 	if err != nil {
@@ -1895,7 +2096,7 @@ func (st *state) onGaplessAdvance(id int64) {
 // switchAudioDevice 切换输出设备并从原进度续播（R07 ③）。
 func switchAudioDevice(st *state, id string) {
 	if st.setSvc != nil {
-		_ = st.setSvc.Set("device", id)
+		st.saveSetting("device", id)
 	}
 	if st.scope != nil {
 		_ = audio.Switch(st.scope, id)

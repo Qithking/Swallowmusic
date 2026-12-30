@@ -686,6 +686,9 @@ func drawSpectrum(d *core.Drawing, size core.Size, st *state) {
 		return
 	}
 	frame := st.frame.Get()
+	if !st.cfgBool("motion", true) {
+		frame = 0 // 动效关闭：频谱停帧（静态包络）
+	}
 	_ = st.playing.Get()
 	name := st.title.Get()
 

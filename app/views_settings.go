@@ -4,6 +4,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"strconv"
 	"strings"
 
 	"swallowmusic/internal/hotkey"
@@ -44,7 +45,7 @@ func settingsView(st *state) core.Node {
 				return true
 			}
 			if st.setSvc != nil {
-				_ = st.setSvc.Set("hotkeys", persist)
+				st.saveSetting("hotkeys", persist)
 			}
 			st.rebindHotkey(combo) // 新组合即时生效（R16 ②）
 			label := ""
@@ -134,7 +135,7 @@ func settingsView(st *state) core.Node {
 					settingsBody(st),
 				},
 			},
-			settingsFoot(hideSettings),
+			settingsFoot(st, hideSettings),
 		},
 	}
 }
@@ -239,40 +240,53 @@ func groupCol(title string, rows ...core.Node) core.Node {
 func settingsAppearance(st *state) core.Node {
 	return groupCol("外观",
 		settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
-			microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, func() int { return themeIdx(st) }, func(i int) { st.setSvc.Set("theme", []string{"system", "light", "dark"}[i]) })),
+			microSeg("msegTheme", []string{"跟随系统", "浅色", "深色"}, func() int { return themeIdx(st) }, func(i int) {
+				st.saveSetting("theme", []string{"system", "light", "dark"}[i])
+			})),
 		settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
-			toggleSwitch("swColorPick", func() bool { return st.setSvc.Bool("colorPick", true) }, func() { st.setSvc.Set("colorPick", !st.setSvc.Bool("colorPick", true)) })),
+			toggleSwitch("swColorPick", func() bool { return st.cfgBool("colorPick", true) }, func() {
+				st.saveSetting("colorPick", !st.cfgBool("colorPick", true))
+			})),
 		settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
 			microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, func() int { return specIdx(st) }, func(i int) {
 				v := []string{"on", "play", "off"}[i]
-				st.setSvc.Set("spectrum", v)
+				st.saveSetting("spectrum", v)
 				st.spectrumMode.Set(v)
 			})),
 		settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false,
-			toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() { v := !st.zebra.GetUntracked(); st.zebra.Set(v); st.setSvc.Set("zebra", v); st.refreshQueue() })),
+			toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() {
+				v := !st.zebra.GetUntracked()
+				st.zebra.Set(v)
+				st.saveSetting("zebra", v)
+				st.refreshQueue()
+			})),
 		settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", false,
-			toggleSwitch("swMotion", func() bool { return st.setSvc.Bool("motion", true) }, func() { st.setSvc.Set("motion", !st.setSvc.Bool("motion", true)) })),
+			toggleSwitch("swMotion", func() bool { return st.cfgBool("motion", true) }, func() {
+				st.saveSetting("motion", !st.cfgBool("motion", true))
+			})),
 		settingsRow("支持磁吸", "开启后可磁吸；关闭后磁吸/分离按钮隐藏且停用磁吸", true,
 			toggleSwitch("swDockEnabled", func() bool { return st.dockMagnetOnUI() }, func() {
 				v := !st.dockMagnetEnabled()
 				if st.dockEnabled != nil {
 					st.dockEnabled.Set(v)
 				}
-				if st.setSvc != nil {
-					_ = st.setSvc.Set("dockEnabled", v)
-				}
+				st.saveSetting("dockEnabled", v)
 			})),
 	)
 }
 
 // settingsLibrary 音乐库组（R01/R14）：文件夹列表 + 添加 / 重扫 / 重建。
+// 耗时操作走后台任务（libBusy 非空时按钮置灰并显示进度文案），避免点击后界面无响应。
 func settingsLibrary(st *state) core.Node {
+	busy := func() bool {
+		return st.libBusy != nil && st.libBusy.Get() != ""
+	}
 	folRow := func(f storage.Folder) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 6, Bottom: 6}}, Children: []core.Node{
 			core.Icon{SVG: lucide.Folder(), Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), Color: colText3()}},
 			core.Text{Content: f.Path, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11, Color: core.RGB(cText1)}, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle},
-			base.Button{TestID: "folRemove", OnPress: func(core.PressEvent) {
-				if st.ls != nil {
+			base.Button{TestID: "folRemove", Disabled: busy, OnPress: func(core.PressEvent) {
+				if st.ls != nil && !busy() {
 					_ = st.ls.RemoveFolder(f.ID)
 					st.reloadFolders()
 					st.refreshQueue()
@@ -281,13 +295,23 @@ func settingsLibrary(st *state) core.Node {
 		}}
 	}
 	list := core.View{Style: core.Style{Direction: core.Column, Gap: 2}, Children: []core.Node{
-		core.Each(func() []storage.Folder { return st.folders.Get() }, func(f storage.Folder) int64 { return f.ID },
+		core.Show{When: func() bool {
+			return st.folders != nil && len(st.folders.Get()) == 0
+		}, Then: func(*core.Scope) core.Node {
+			return core.Text{Content: "尚未添加音乐文件夹", Style: core.Style{FontSize: 11, Color: colText3(), Padding: core.Edges{Top: 4, Bottom: 4}}}
+		}},
+		core.Each(func() []storage.Folder {
+			if st.folders == nil {
+				return nil
+			}
+			return st.folders.Get()
+		}, func(f storage.Folder) int64 { return f.ID },
 			func(_ *core.Scope, item func() storage.Folder, _ func() int) core.Node { return folRow(item()) }),
 	}}
 	return groupCol("音乐库",
 		list,
-		core.View{Style: core.Style{Direction: core.Row, Gap: 8, Margin: core.Edges{Top: 8}}, Children: []core.Node{
-			setBtn("btnAddFolder", "添加文件夹…", func() {
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 8}}, Children: []core.Node{
+			setBtnEx("btnAddFolder", "添加文件夹…", busy, func() {
 				if st.scope == nil || st.ls == nil {
 					return
 				}
@@ -295,23 +319,27 @@ func settingsLibrary(st *state) core.Node {
 					if err != nil {
 						return
 					}
+					paths := make([]string, 0, len(dirs))
 					for _, d := range dirs {
 						if d.Path != "" {
-							_, _ = st.ls.AddFolder(d.Path)
+							paths = append(paths, d.Path)
 						}
 					}
-					st.reloadFolders()
-					st.refreshQueue()
+					st.addFolderPaths(paths)
 				})
 			}),
-			setBtn("btnRescan", "重新扫描", func() { st.rescanAll() }),
-			setBtn("btnRebuildDB", "重建数据库", func() {
-				if db != nil {
-					_, _ = db.CheckAndRebuild()
-					st.reloadFolders()
-					st.refreshQueue()
-				}
-			}),
+			setBtnEx("btnRescan", "重新扫描", busy, func() { st.rescanAllAsync() }),
+			setBtnEx("btnRebuildDB", "重建数据库", busy, func() { st.rebuildDBAsync() }),
+		}},
+		core.Show{When: busy, Then: func(*core.Scope) core.Node {
+			return core.View{TestID: "libBusy", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 10}}, Children: []core.Node{
+				core.Text{ContentFunc: func() string {
+					if st.libBusy == nil {
+						return ""
+					}
+					return st.libBusy.Get()
+				}, Style: core.Style{FontSize: 11, Color: core.RGB(cAccentDeep)}},
+			}}
 		}},
 	)
 }
@@ -319,41 +347,46 @@ func settingsLibrary(st *state) core.Node {
 // settingsPlayback / settingsAudio / settingsHotkeys：占位（4-B.7c/d/e）。
 func settingsPlayback(st *state) core.Node {
 	return groupCol("播放",
-		settingsRow("默认播放模式", "顺序 / 列表循环 / 单曲循环 / 随机（R04）", false, microSeg("msegDefaultMode", []string{"顺序", "循环", "单曲", "随机"}, func() int { return modeIdxName(st.setSvc.String("defaultMode", "order")) }, func(i int) { st.setSvc.Set("defaultMode", []string{"order", "repeat", "one", "shuffle"}[i]) })),
-		settingsRow("关闭窗口时", "隐藏继续播放 / 最小化到托盘 / 退出（R11 ③）", false, microSeg("msegClose", []string{"隐藏", "托盘", "退出"}, func() int { return closeIdx(st.setSvc.String("closeBehavior", "hide")) }, func(i int) { st.setSvc.Set("closeBehavior", []string{"hide", "tray", "quit"}[i]) })),
-		settingsRow("启动自动续播", "开启后启动时自动从上次位置继续播放；关闭时只恢复上次进度（R19）", true, toggleSwitch("swAutoPlay", func() bool { return st.setSvc.Bool("autoPlay", false) }, func() { v := !st.setSvc.Bool("autoPlay", false); st.setSvc.Set("autoPlay", v) })),
+		settingsRow("默认播放模式", "顺序 / 列表循环 / 单曲循环 / 随机（R04）", false,
+			microSeg("msegDefaultMode", []string{"顺序", "循环", "单曲", "随机"}, func() int { return modeIdxName(st.cfgString("defaultMode", "order")) }, func(i int) {
+				st.saveSetting("defaultMode", []string{"order", "repeat", "one", "shuffle"}[i])
+				setMode(st, i) // 即时生效（R13 ①）
+			})),
+		settingsRow("关闭窗口时", "隐藏继续播放 / 最小化到托盘 / 退出（R11 ③）", false,
+			microSeg("msegClose", []string{"隐藏", "托盘", "退出"}, func() int { return closeIdx(st.cfgString("closeBehavior", "hide")) }, func(i int) {
+				st.saveSetting("closeBehavior", []string{"hide", "tray", "quit"}[i])
+			})),
+		settingsRow("启动自动续播", "开启后启动时自动从上次位置继续播放；关闭时只恢复上次进度（R19）", true,
+			toggleSwitch("swAutoPlay", func() bool { return st.cfgBool("autoPlay", false) }, func() {
+				st.saveSetting("autoPlay", !st.cfgBool("autoPlay", false))
+			})),
 	)
 }
 
 func settingsAudio(st *state) core.Node {
-	var devBtns []core.Node
-	if st.devList != nil {
-		for _, d := range st.devList.Get() {
-			d := d
-			devBtns = append(devBtns, setBtn("dev-"+d.ID, d.Name, func() {
-				switchAudioDevice(st, d.ID)
-			}))
-		}
-	}
-	if len(devBtns) == 0 {
-		devBtns = append(devBtns, core.Text{Content: "无可用输出设备", Style: core.Style{FontSize: 11, Color: colText3()}})
-	}
 	return groupCol("音频",
 		settingsRow("输出设备", "切换即时生效，当前曲目从原进度续播（R07 ③）", false,
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, JustifyContent: core.JustifyEnd}, Children: devBtns}),
+			deviceSelect(st)),
 		settingsRow("缓冲大小", "延迟与稳定性的折衷（R07）", false,
 			microSeg("msegBuffer", []string{"256", "512", "1024"}, bufIdxFn(st), func(i int) {
-				_ = st.setSvc.Set("buffer", []int{256, 512, 1024}[i])
-				if st.ps != nil && st.stream != nil {
-					if t, ok := st.ps.Current(); ok {
-						st.startStreamAt(t, seekPos(st)) // 缓冲即时生效并从原进度续播
+				st.saveSetting("buffer", []int{256, 512, 1024}[i])
+				restart := func() {
+					if st.ps != nil && st.stream != nil {
+						if t, ok := st.ps.Current(); ok {
+							st.startStreamAt(t, seekPos(st)) // 缓冲即时生效并从原进度续播
+						}
 					}
+				}
+				if st.scope != nil {
+					st.scope.Post(restart) // 先刷新选中态，再重建输出流
+				} else {
+					restart()
 				}
 			})),
 		settingsRow("Gapless", "曲间无缝衔接（R06 ②）", false,
-			toggleSwitch("swGapless", func() bool { return st.setSvc.Bool("gapless", true) }, func() {
-				on := !st.setSvc.Bool("gapless", true)
-				_ = st.setSvc.Set("gapless", on)
+			toggleSwitch("swGapless", func() bool { return st.cfgBool("gapless", true) }, func() {
+				on := !st.cfgBool("gapless", true)
+				st.saveSetting("gapless", on)
 				if st.stream != nil {
 					st.stream.SetGapless(on)
 					if on {
@@ -364,23 +397,137 @@ func settingsAudio(st *state) core.Node {
 				}
 			})),
 		settingsRow("bit-perfect", "原始采样率/位深直通（R06 ①，真机验证）", false,
-			toggleSwitch("swBitPerfect", func() bool { return st.setSvc.Bool("bitPerfect", true) }, func() {
-				_ = st.setSvc.Set("bitPerfect", !st.setSvc.Bool("bitPerfect", true))
+			toggleSwitch("swBitPerfect", func() bool { return st.cfgBool("bitPerfect", true) }, func() {
+				on := !st.cfgBool("bitPerfect", true)
+				st.saveSetting("bitPerfect", on)
 				if st.stream != nil {
 					st.updateBitInfo(st.stream.SampleRate(), st.stream.BitDepth(), st.stream.Channels())
 				}
 			})),
-		settingsRow("输出协商", "当前流实际输出格式（R06 ①）", true,
+		settingsRowFull("输出协商", "当前流实际输出格式（R06 ①）",
 			core.Dynamic(func(_ *core.Scope) core.Node {
-				return core.Text{Content: st.bitInfo.Get(), Style: core.Style{FontSize: 11, Color: colText2(), LineHeight: 15}}
+				return core.Text{TestID: "bitInfoText", ContentFunc: func() string {
+					if st.bitInfo == nil {
+						return "未输出"
+					}
+					return st.bitInfo.Get()
+				}, Style: core.Style{FontSize: 11, Color: colText2(), LineHeight: 16}}
 			})),
 	)
+}
+
+// deviceSelect 是「输出设备」下拉选择器（R07 ③）：选项 = 系统默认 + 系统设备列表，
+// 当前值随 device 设置与设备枚举实时刷新；选择后立即切换并从原进度续播。
+func deviceSelect(st *state) core.Node {
+	items := func() []base.SelectItem {
+		out := []base.SelectItem{{Value: "", Title: "系统默认"}}
+		if st.devList != nil {
+			for _, d := range st.devList.Get() {
+				if d.ID == "" {
+					continue
+				}
+				title := d.Name
+				if title == "" {
+					title = d.ID
+				}
+				if d.Default {
+					title += "（默认）"
+				}
+				out = append(out, base.SelectItem{Value: d.ID, Title: title})
+			}
+		}
+		return out
+	}
+	currentValue := func() *string {
+		v := ""
+		if st.setSvc != nil {
+			v = st.setSvc.String("device", "")
+		}
+		if v != "" && st.devList != nil {
+			found := false
+			for _, d := range st.devList.Get() {
+				if d.ID == v {
+					found = true
+					break
+				}
+			}
+			if !found {
+				v = ""
+			}
+		}
+		return &v
+	}
+	label := func() string {
+		st.cfgRev()
+		v := ""
+		if current := currentValue(); current != nil {
+			v = *current
+		}
+		if v == "" {
+			return "系统默认"
+		}
+		if st.devList != nil {
+			for _, d := range st.devList.Get() {
+				if d.ID == v {
+					if d.Name != "" {
+						return d.Name
+					}
+					return d.ID
+				}
+			}
+		}
+		return "系统默认"
+	}
+	return base.Select{
+		TestID: "selDevice",
+		Label:  "输出设备",
+		Items:  items,
+		Value: func() *string {
+			st.cfgRev()
+			return currentValue()
+		},
+		OnChange: func(v *string) {
+			if v == nil {
+				return
+			}
+			switchAudioDevice(st, *v)
+			st.bumpSetRev()
+		},
+		Offset: 4, Margin: 8,
+		Style: core.Style{
+			Width: core.Pt(190), Height: core.Pt(28),
+			Padding:   core.Edges{Left: 10, Right: 8},
+			Direction: core.Row, AlignItems: core.AlignCenter,
+			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+			CornerRadius: 8,
+			Hover:        &core.Style{BorderColor: core.RGB(cBorderStrong)},
+			FocusVisible: &core.Style{BorderColor: core.RGB(cAccent)},
+		},
+		Trigger: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{ContentFunc: label, Style: core.Style{FontSize: 11, Color: core.RGB(cText1), FlexGrow: 1}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail},
+			iconNode(lucide.ChevronDown(), 12, colText3()),
+		}},
+		PopupStyle: core.Style{
+			Background: core.RGB(cPanel), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+			CornerRadius: 8, Padding: core.All(4), Shadows: shadowL2(),
+		},
+		ListStyle: core.Style{Direction: core.Column, Gap: 1},
+		ItemStyle: core.Style{
+			Padding: core.Edges{Top: 6, Right: 8, Bottom: 6, Left: 8}, CornerRadius: 6,
+			Hover:    &core.Style{Background: core.RGB(cSurface)},
+			Selected: &core.Style{Background: colAccentSoft()},
+			Focus:    &core.Style{Background: core.RGB(cSurface)},
+		},
+		RenderItem: func(e base.SelectEntry) core.Node {
+			return core.Text{TestID: "selDevice-" + strconv.Itoa(e.Index), Content: e.Title, Style: core.Style{FontSize: 11, Color: core.RGB(cText1)}, MaxLines: 1, EllipsizeMode: core.EllipsizeTail}
+		},
+	}
 }
 
 // bufIdxFn 缓冲档位下标。
 func bufIdxFn(st *state) func() int {
 	return func() int {
-		switch st.setSvc.Int("buffer", 512) {
+		switch st.cfgInt("buffer", 512) {
 		case 256:
 			return 0
 		case 1024:
@@ -441,8 +588,10 @@ func settingsHotkeys(st *state) core.Node {
 					if st.hkRecording.Get() == act.ID {
 						return "按键…"
 					}
+					st.cfgRev()
 					return hotkeyLabel(st, svc.ComboOf(act.ID))
 				}, StyleFunc: func() core.Style {
+					st.cfgRev()
 					s := core.Style{FontSize: 11, FontFamily: core.FontMonospace, Color: colText2()}
 					if svc.Customized(act.ID) {
 						s.Color = core.RGB(cAccentHi)
@@ -453,10 +602,14 @@ func settingsHotkeys(st *state) core.Node {
 					return s
 				}}},
 			},
-			core.Show{When: func() bool { return svc.Customized(act.ID) }, Then: func(*core.Scope) core.Node {
+			core.Show{When: func() bool { st.cfgRev(); return svc.Customized(act.ID) }, Then: func(*core.Scope) core.Node {
 				return base.Button{TestID: "hkDef-" + act.ID, OnPress: func(core.PressEvent) {
 					persist := svc.ResetOne(act.ID)
-					_ = st.setSvc.Set("hotkeys", persist)
+					if st.setSvc != nil {
+						st.saveSetting("hotkeys", persist)
+					} else {
+						st.bumpSetRev()
+					}
 					st.hkMsg.Set("已恢复默认：" + act.Label)
 				}, Style: core.Style{
 					Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 6,
@@ -469,8 +622,12 @@ func settingsHotkeys(st *state) core.Node {
 	rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Top: 6}}, Children: []core.Node{
 		setBtn("hkResetAll", "全部恢复默认", func() {
 			persist := svc.ResetAll()
-			_ = st.setSvc.Delete("hotkeys")
-			_ = st.setSvc.Set("hotkeys", persist) // 空 map 落库，重启仍为空
+			if st.setSvc != nil {
+				_ = st.setSvc.Delete("hotkeys")
+				st.saveSetting("hotkeys", persist) // 空 map 落库，重启仍为空
+			} else {
+				st.bumpSetRev()
+			}
 			st.hkRecording.Set("")
 			st.hkMsg.Set("已恢复全部默认快捷键")
 		}),
@@ -505,16 +662,37 @@ func hotkeyLabel(st *state, combo string) string {
 
 // setBtn 设置内的小按钮。
 func setBtn(testID, label string, onPress func()) core.Node {
-	return base.Button{TestID: testID, OnPress: func(core.PressEvent) {
-		if onPress != nil {
-			onPress()
-		}
-	}, Style: core.Style{
-		Height: core.Pt(26), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
-		Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
-		AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-		Hover: &core.Style{BorderColor: core.RGB(cBorderStrong)},
-	}, Children: []core.Node{core.Text{Content: label, Style: core.Style{FontSize: 11, Color: colText2()}, MaxLines: 1}}}
+	return setBtnEx(testID, label, nil, onPress)
+}
+
+// setBtnEx 带禁用态的小按钮（disabled 非空时按状态置灰并拦截点击）。
+func setBtnEx(testID, label string, disabled func() bool, onPress func()) core.Node {
+	return base.Button{
+		TestID:   testID,
+		Disabled: disabled,
+		OnPress: func(core.PressEvent) {
+			if disabled != nil && disabled() {
+				return
+			}
+			if onPress != nil {
+				onPress()
+			}
+		},
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Height: core.Pt(26), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
+				Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{BorderColor: core.RGB(cBorderStrong)},
+			}
+			if disabled != nil && disabled() {
+				s.Opacity = core.Alpha(0.45)
+				s.Hover = nil
+			}
+			return s
+		},
+		Children: []core.Node{core.Text{Content: label, Style: core.Style{FontSize: 11, Color: colText2()}, MaxLines: 1}},
+	}
 }
 
 func modeIdxName(m string) int {
@@ -572,6 +750,29 @@ func settingsRow(name, desc string, last bool, control core.Node) core.Node {
 	}
 }
 
+// settingsRowFull 是名称+说明在上、控件整行在下的设置行（用于长文本/宽控件）。
+func settingsRowFull(name, desc string, control core.Node) core.Node {
+	return core.View{
+		Style: core.Style{Direction: core.Column, Gap: 6, Padding: core.Edges{Top: 9, Right: 2, Bottom: 9, Left: 2}},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Column, Gap: 1},
+				Children: []core.Node{
+					core.Text{
+						Content: name,
+						Style:   core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, Color: core.RGB(cText1), LineHeight: 16},
+					},
+					core.Text{
+						Content: desc,
+						Style:   core.Style{FontSize: 10, Color: colText3(), LineHeight: 14},
+					},
+				},
+			},
+			control,
+		},
+	}
+}
+
 // toggleSwitch 是 36×20 的开关（静态 ON 外观）。
 func toggleSwitch(testID string, on func() bool, onPress func()) core.Node {
 	return base.Button{
@@ -611,6 +812,7 @@ func microSeg(testID string, opts []string, active func() int, onPress func(int)
 	for i, label := range opts {
 		i := i
 		items = append(items, base.Button{
+			TestID: testID + "-" + strconv.Itoa(i),
 			OnPress: func(core.PressEvent) {
 				if onPress != nil {
 					onPress(i)
@@ -647,7 +849,7 @@ func microSeg(testID string, opts []string, active func() int, onPress func(int)
 }
 
 // settingsFoot 是底栏：提示 + 恢复默认 + 保存并关闭。
-func settingsFoot(hide func()) core.Node {
+func settingsFoot(st *state, hide func()) core.Node {
 	return core.View{
 		Style: topDivider(core.Style{
 			FlexShrink: core.NoShrink,
@@ -663,7 +865,8 @@ func settingsFoot(hide func()) core.Node {
 			},
 			core.View{Style: core.Style{FlexGrow: 1}},
 			base.Button{
-				TestID: "btnSetReset",
+				TestID:  "btnSetReset",
+				OnPress: func(core.PressEvent) { st.resetSettingsDefaults() },
 				Style: core.Style{
 					Height: core.Pt(24), Padding: core.Edges{Left: 10, Right: 10}, CornerRadius: 8,
 					Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),

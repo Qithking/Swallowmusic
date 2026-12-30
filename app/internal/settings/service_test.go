@@ -55,3 +55,41 @@ func TestReset(t *testing.T) {
 		t.Errorf("恢复默认后 buffer=%d want 512", s.Int("buffer", 0))
 	}
 }
+
+func TestPersistAcrossInstancesAndResetClearsExtra(t *testing.T) {
+	dir := t.TempDir()
+	db, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s1 := New(db)
+	if err := s1.Set("device", "dev-x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s1.Set("buffer", 1024); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+
+	db2, err := storage.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db2.Close()
+	s2 := New(db2)
+	if got := s2.String("device", ""); got != "dev-x" {
+		t.Fatalf("新实例应读到已持久化设置：%q", got)
+	}
+	if got := s2.Int("buffer", 0); got != 1024 {
+		t.Fatalf("新实例 buffer=%d want 1024", got)
+	}
+	if err := s2.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s2.String("device", ""); got != "" {
+		t.Fatalf("恢复默认后额外键应清除，读到 %q", got)
+	}
+	if got := s2.Int("buffer", 0); got != 512 {
+		t.Fatalf("恢复默认后 buffer=%d want 512", got)
+	}
+}
