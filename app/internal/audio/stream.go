@@ -123,9 +123,22 @@ func (p *StreamPlayer) render(buf []float32) int {
 	return n / max(1, p.Channels())
 }
 
-// SetVolume 设音量 0..1（R03 ③）。
+// SetVolume 设音量滑条位置 0..1（R03 ③）。滑条值经平方听觉曲线换算为输出增益：
+// 线性幅度在低滑条值下响度衰减不足（20% 仍有 −14dB，比常见播放器同位置明显更响），
+// 平方曲线 20% → 0.04 ≈ −28dB，与其他应用口径一致；0 与 1 端点不变。
 func (p *StreamPlayer) SetVolume(v float32) {
-	p.volume.Store(math.Float32bits(v))
+	p.volume.Store(math.Float32bits(gainFromSlider(v)))
+}
+
+// gainFromSlider 滑条位置 → 幅度增益（平方曲线，钳制 0..1）。
+func gainFromSlider(v float32) float32 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 1
+	}
+	return v * v
 }
 
 // SetMuted 静音（R03）。

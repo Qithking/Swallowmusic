@@ -115,6 +115,8 @@ type state struct {
 	bitInfo        *core.Signal[string]                // 输出协商文案（R06 ①）
 	devList        *core.Signal[[]audio.Device]        // 输出设备列表（R07 ① 响应式）
 	coverData      []byte                              // 当前封面字节（R15）
+	npSeek         int64                               // seek/不连续跳转计数：强制 Now Playing 重发
+	npLast         npKey                               // 上次 Now Playing 发布签名（防 4Hz 重发布抖动）
 	cover          *core.Signal[[]byte]                // 封面字节响应式（播放窗封面渲染）
 	coverTrackID   int64                               // 封面已读的曲目
 	pinMain        *core.Signal[bool]                  // 主窗置顶
@@ -515,18 +517,22 @@ func App(app *core.Scope, st *state) {
 			setPlaying(st, false)
 			st.elapsed.Set(0)
 			app.ClearNowPlaying()
+			st.npLast = npKey{} // 清空后下次发布必须重走全流程
 		case core.MediaNext:
 			nextTrack(st)
 		case core.MediaPrevious:
 			prevTrack(st)
 		case core.MediaSeek:
 			st.elapsed.Set(max(0, min(cmd.Position, st.total.Get())))
+			st.npSeek++
 			publishNowPlaying(app, st)
 		case core.MediaSkipForward:
 			st.elapsed.Set(min(st.total.Get(), st.elapsed.Get()+15*time.Second))
+			st.npSeek++
 			publishNowPlaying(app, st)
 		case core.MediaSkipBackward:
 			st.elapsed.Set(max(0, st.elapsed.Get()-15*time.Second))
+			st.npSeek++
 			publishNowPlaying(app, st)
 		}
 	})
@@ -753,7 +759,20 @@ func currentTrackIndex(st *state) int {
 	return 0
 }
 
-// publishNowPlaying 发布当前假曲目元数据（R15 首日路径）。
+// npKey Now Playing 发布签名。NSGo 对任何一次 SetNowPlaying 都按新发布处理
+// （重注册 9 个媒体控制目标 + XPC 重写信息中心 + 释放并重解码封面），
+// 假时钟 4Hz 无条件重发会周期性占用主线程——音量拖动卡顿的主因。
+// 系统会在两次发布之间自行推进进度显示（NSGo 文档口径），故仅签名变化才重发。
+type npKey struct {
+	title, artist, album string
+	track                int64 // 当前曲目 id（同名不同曲也区分）
+	total                time.Duration
+	rate                 float32
+	cover                int   // 封面字节长度（随切曲变化）
+	seek                 int64 // seek/跳过类不连续跳转，强制重发
+}
+
+// publishNowPlaying 发布当前曲目元数据（R15 首日路径）。签名未变则跳过。
 func publishNowPlaying(app *core.Scope, st *state) {
 	if app == nil || !app.Env().CanShowNowPlaying() {
 		return
@@ -766,6 +785,14 @@ func publishNowPlaying(app *core.Scope, st *state) {
 	if total <= 0 {
 		total = fakeTotal
 	}
+	k := npKey{title: st.title.GetUntracked(), artist: st.artist.GetUntracked(), album: st.album.GetUntracked(), total: total, rate: rate, cover: len(st.coverData), seek: st.npSeek}
+	if st.ps != nil {
+		k.track = st.ps.CurrentID()
+	}
+	if k == st.npLast {
+		return // 进度由系统外推，无需重发（防 4Hz 重注册+封面重解码）
+	}
+	st.npLast = k
 	np := core.NowPlaying{
 		Title:    st.title.GetUntracked(),
 		Artist:   st.artist.GetUntracked(),
@@ -1895,6 +1922,7 @@ func seekTo(st *state, pos time.Duration) {
 		_ = st.stream.Seek(pos)
 	}
 	st.syncFromPlayer()
+	st.npSeek++ // 进度不连续：强制重发 Now Playing 位置
 	publishNowPlaying(st.scope, st)
 }
 

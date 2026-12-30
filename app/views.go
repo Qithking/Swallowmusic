@@ -1022,8 +1022,12 @@ func nowCtrl(st *state) core.Node {
 							if b, ok := volRef.Bounds(); ok && b.Size.Width > 0 {
 								frac := float32(e.Position.X) / float32(b.Size.Width)
 								frac = max(0, min(1, frac))
-								_ = st.ps.SetVolume(int(frac * 100))
-								st.volume.Set(int(frac * 100))
+								if e.Phase == core.GestureEnded || e.Phase == core.GestureCancelled {
+									_ = st.ps.SetVolume(int(frac * 100)) // 松手才落库（R03 ③）
+								} else {
+									st.ps.SetVolumeTransient(int(frac * 100)) // 拖动中不写库，防卡顿
+								}
+								st.volume.Set(st.ps.Volume())
 								if st.stream != nil {
 									st.stream.SetVolume(frac)
 								}

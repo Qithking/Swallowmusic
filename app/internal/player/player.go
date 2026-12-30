@@ -166,19 +166,19 @@ func (s *Service) Play() error {
 		s.cur = 0
 	}
 	s.playing = true
-	return s.persist()
+	return s.persistCur()
 }
 
 // Pause 暂停（R03）。
 func (s *Service) Pause() error {
 	s.playing = false
-	return s.persist()
+	return s.persistState()
 }
 
 // Stop 停止并归零位置（R03）。
 func (s *Service) Stop() error {
 	s.playing, s.position = false, 0
-	return s.persist()
+	return s.persistState()
 }
 
 // Next 下一曲，按模式处理边界（R04 ①）。
@@ -204,12 +204,12 @@ func (s *Service) Next() error {
 				s.cur = 0
 			} else {
 				s.cur, s.playing, s.position = len(s.ids)-1, false, 0
-				return s.persist()
+				return s.persistCur()
 			}
 		}
 		s.position = 0
 	}
-	return s.persist()
+	return s.persistCur()
 }
 
 // PeekNext 预看下一曲（不改变播放状态，R06 Gapless 预取）。
@@ -264,7 +264,7 @@ func (s *Service) Prev() error {
 		}
 		s.position = 0
 	}
-	return s.persist()
+	return s.persistCur()
 }
 
 // Seek 跳转到指定位置，按当前时长钳制（R03 ②）。
@@ -279,7 +279,7 @@ func (s *Service) Seek(d time.Duration) error {
 		d = s.curDur
 	}
 	s.position = d
-	return s.persist()
+	return s.persistState()
 }
 
 // Tick 推进播放位置；到末尾按模式自动切歌（R04 边界、R03 刷新）。
@@ -291,26 +291,33 @@ func (s *Service) Tick(d time.Duration) error {
 	if s.curDur > 0 && s.position >= s.curDur {
 		return s.Next()
 	}
-	return s.persist()
+	return s.persistState()
 }
 
-// SetVolume 设音量 0–100（R03 ③）。
+// SetVolume 设音量 0–100（R03 ③）：写状态行，不碰队列表。
 func (s *Service) SetVolume(v int) error {
 	s.volume = clampVol(v)
-	return s.persist()
+	return s.persistState()
 }
+
+// SetVolumeTransient 拖动中仅更新内存音量、不落库（R03 ③ 防卡顿）。
+// 必须配合松手/点击时的 SetVolume 或 FlushState 提交，否则进程退出后丢失。
+func (s *Service) SetVolumeTransient(v int) { s.volume = clampVol(v) }
+
+// FlushState 把当前内存状态写回 play_state 单行（拖动取消等兜底提交）。
+func (s *Service) FlushState() error { return s.persistState() }
 
 // ToggleMute 静音切换（R03）。
 func (s *Service) ToggleMute() error {
 	s.muted = !s.muted
-	return s.persist()
+	return s.persistState()
 }
 
 // SetMode 设播放模式并重建随机序（R04 ③ 持久化）。
 func (s *Service) SetMode(m Mode) error {
 	s.mode = normMode(m)
 	s.rebuildShuffle()
-	return s.persist()
+	return s.persistState()
 }
 
 // Playing 返回是否播放中。
@@ -346,12 +353,20 @@ func (s *Service) Current() (storage.Track, bool) {
 	return t, true
 }
 
-// persist 写队列 + 播放状态，并刷新当前曲目缓存。
+// persist 全量落库：写队列 + 播放状态，并刷新当前曲目缓存。
+// 仅在队列内容变化（SetQueue/Enqueue/Remove/Move/Clear/入队播放）时调用——
+// 队列表整表重写（DELETE + N×INSERT），高频路径必须走 persistState/persistCur，
+// 否则音量拖动、250ms tick 每事件全表重写导致 UI 卡顿。
 func (s *Service) persist() error {
 	s.refreshCurrent()
 	if err := s.queue.Save(s.ids); err != nil {
 		return err
 	}
+	return s.persistState()
+}
+
+// persistState 只写 play_state 单行（音量/静音/模式/进度等，队列未变）。
+func (s *Service) persistState() error {
 	ps := &storage.PlayState{
 		Mode:         s.mode,
 		Volume:       s.volume,
@@ -364,6 +379,12 @@ func (s *Service) persist() error {
 		ps.PositionMS = s.position.Milliseconds()
 	}
 	return s.state.Save(ps)
+}
+
+// persistCur 当前曲目索引变化（Next/Prev/PlayAt）：队列未变，只刷缓存 + 写状态行。
+func (s *Service) persistCur() error {
+	s.refreshCurrent()
+	return s.persistState()
 }
 
 // refreshCurrent 依据 cur 刷新 curID 与时长缓存。
@@ -433,13 +454,21 @@ func (s *Service) PlayAt(id int64) error {
 	s.cur = i
 	s.position = 0
 	s.playing = true
-	return s.persist()
+	return s.persistCur()
 }
 
 // PlayOrEnqueue 播放指定曲目：不在队列则先入队（R05 双击库/收藏曲目入队播放）。
 func (s *Service) PlayOrEnqueue(id int64) error {
-	if s.indexOf(id) < 0 {
+	enq := s.indexOf(id) < 0
+	if enq {
 		s.ids = append(s.ids, id)
 	}
-	return s.PlayAt(id)
+	if err := s.PlayAt(id); err != nil {
+		return err
+	}
+	if enq {
+		// PlayAt 只写状态行；本次新入队的曲目须补写队列表。
+		return s.queue.Save(s.ids)
+	}
+	return nil
 }

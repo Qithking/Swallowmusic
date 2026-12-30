@@ -236,8 +236,7 @@ func TestToolbarMoveRemove(t *testing.T) {
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
 	app.Settle()
-	st.libView.Set("queue")
-	st.refreshQueue()
+	app.Post(func() { st.libView.Set("queue"); st.refreshQueue() })
 	app.Settle()
 
 	q := st.ps.Queue()
@@ -298,8 +297,7 @@ func TestToolbarMoveVisibleWhenSortedByColumn(t *testing.T) {
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
 	app.Settle()
-	st.libView.Set("queue")
-	st.setSort("title") // 触发真实故障条件：列表按标题排
+	app.Post(func() { st.libView.Set("queue"); st.setSort("title") }) // 触发真实故障条件：列表按标题排
 	app.Settle()
 
 	q := st.ps.Queue()
