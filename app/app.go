@@ -1000,11 +1000,8 @@ func (st *state) syncFromPlayer() {
 		st.total.Set(time.Duration(t.DurationMS) * time.Millisecond)
 		if t.ID != st.lyricTrackID {
 			st.lyricTrackID = t.ID
-			lines, _ := library.ReadLyric(t.Path)
-			if len(lines) == 0 {
-				lines = demoLRC() // 无真歌词：回退演示，对齐定稿 R02
-			}
-			st.lyricLines.Set(lines)
+		lines, _ := library.ReadLyric(t.Path)
+		st.lyricLines.Set(lines)
 			st.coverData = library.CoverBytes(t.Path)
 			if t.ID != st.streamTrackID {
 				st.startStream(t) // 真实文件则起流出流（4-D.3）；Gapless 无缝切轨时流已在新曲，不重建

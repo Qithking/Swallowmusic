@@ -5,12 +5,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 
-	"swallowmusic/internal/library"
 	"swallowmusic/internal/storage"
 )
 
@@ -55,37 +53,6 @@ var fakeModes = []fakeMode{
 	{"单曲循环", lucide.Repeat1},
 	{"随机播放", lucide.Shuffle},
 }
-
-// lrcLine 是原型 l01 的逐行歌词（20 行，当前行索引 7 = 76s）。
-type lrcLine struct {
-	T    int // 秒
-	Text string
-}
-
-var lrcL01 = []lrcLine{
-	{0, "夜航"},
-	{8, "词/曲：陈屿"},
-	{17, "海风把灯塔折成一只纸船"},
-	{26, "放进我口袋里 带着盐的味道"},
-	{36, "潮水退到凌晨三点钟"},
-	{46, "把白天的名字都还给了沙滩"},
-	{57, "我沿着没有路灯的航线走"},
-	{68, "沿着没有回音的航线走"},
-	{80, "渔火一盏一盏 灭了又亮"},
-	{92, "像谁在很远的地方 反复练习告别"},
-	{105, "夜航 夜航"},
-	{116, "把影子留在岸上 只带歌声出海"},
-	{129, "夜航 夜航"},
-	{140, "直到天边渗出第一封白色的信"},
-	{154, "我在甲板上数完所有的浪"},
-	{168, "才发现最远的一浪 是自己"},
-	{183, "如果黎明不肯靠岸"},
-	{197, "就把船翻过来 当作天空"},
-	{214, "（间奏）"},
-	{236, "夜航的人 不需要舵"},
-}
-
-const lrcCurrentIndex = 7
 
 // fmtDur 把秒写成 m:ss。
 func fmtDur(sec int) string {
@@ -200,13 +167,4 @@ func viewTrack(t storage.Track, current bool) fakeTrack {
 		BadgeColor:  formatColor(t.Format),
 		CurrentSong: current,
 	}
-}
-
-// demoLRC 演示歌词（无真 .lrc 时回退，对齐定稿 R02 歌词面板 20 行）。
-func demoLRC() []library.LRCLine {
-	out := make([]library.LRCLine, 0, len(lrcL01))
-	for _, l := range lrcL01 {
-		out = append(out, library.LRCLine{Time: time.Duration(l.T) * time.Second, Text: l.Text})
-	}
-	return out
 }
