@@ -14,7 +14,7 @@ type Player struct {
 // NewPlayer 用当前作用域建输出流并绑定 PCM。
 func NewPlayer(cx *core.Scope, pcm *PCM) (*Player, error) {
 	p := &Player{pcm: pcm}
-	out, err := cx.NewAudioOutput(core.AudioOutputConfig{
+	out, err := newAudioOutput(cx, core.AudioOutputConfig{
 		SampleRate: pcm.SampleRate,
 		Channels:   pcm.Channels,
 		Render:     p.render,

@@ -64,6 +64,14 @@ type StreamPlayer struct {
 	pendAdv     atomic.Bool
 }
 
+// newAudioOutput 让输出流归属调用方传入的长期作用域，而非当前运行中的临时事件/视图 owner。
+func newAudioOutput(cx *core.Scope, conf core.AudioOutputConfig) (*core.AudioOutput, error) {
+	var out *core.AudioOutput
+	var err error
+	cx.Run(func() { out, err = cx.NewAudioOutput(conf) })
+	return out, err
+}
+
 // NewStreamPlayer 建流式播放器并启动预取（默认输出设备/无缓冲提示）。
 func NewStreamPlayer(cx *core.Scope, dec Decoder) (*StreamPlayer, error) {
 	return NewStreamPlayerWith(cx, dec, StreamOptions{})
@@ -79,7 +87,7 @@ func NewStreamPlayerWith(cx *core.Scope, dec Decoder, opts StreamOptions) (*Stre
 	p.sr.Store(int64(dec.SampleRate()))
 	p.ch.Store(int64(dec.Channels()))
 	p.bits.Store(int64(dec.BitDepth()))
-	out, err := cx.NewAudioOutput(core.AudioOutputConfig{
+	out, err := newAudioOutput(cx, core.AudioOutputConfig{
 		SampleRate: dec.SampleRate(),
 		Channels:   dec.Channels(),
 		Latency:    opts.Latency,

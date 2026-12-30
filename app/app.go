@@ -1627,11 +1627,16 @@ func (st *state) startStreamAt(t storage.Track, pos time.Duration) {
 		opts.Device = st.setSvc.String("device", "")
 		opts.Latency = bufferLatency(st.setSvc.Int("buffer", 512), dec.SampleRate())
 	}
-	sp, err := openStream(st.scope, dec, opts)
+	// 输出流必须归 app 根作用域所有：从行/按钮回调里起播时，避免被切 tab、分离窗口时的视图作用域销毁连带关闭。
+	var sp streamSink
+	open := func() {
+		st.scope.Run(func() { sp, err = openStream(st.scope, dec, opts) })
+	}
+	open()
 	if err != nil && opts.Device != "" {
 		// 记忆的设备已不可用（拔出/改名）：回退系统默认设备重建（R07 ②）
 		opts.Device = ""
-		sp, err = openStream(st.scope, dec, opts)
+		open()
 		if err == nil && st.setSvc != nil {
 			_ = st.setSvc.Set("device", "")
 		}
