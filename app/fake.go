@@ -27,6 +27,7 @@ type fakeTrack struct {
 	File        string
 	BadgeColor  uint32 // 0 = 不描边/弱文本（原型 formatColor 无值时）
 	CurrentSong bool
+	Fav         bool // 已收藏（音乐库/收藏标记）
 }
 
 // queueTracks 精确对齐原型 queue = ['t01','t03','t05','t02','t14','t08','t11']
@@ -151,7 +152,7 @@ func formatColor(format string) uint32 {
 }
 
 // viewTrack 把库曲目转为队列视图模型（含徽标色、当前标记）。
-func viewTrack(t storage.Track, current bool) fakeTrack {
+func viewTrack(t storage.Track, current, fav bool) fakeTrack {
 	return fakeTrack{
 		ID:          strconv.FormatInt(t.ID, 10),
 		Title:       t.Title,
@@ -166,5 +167,6 @@ func viewTrack(t storage.Track, current bool) fakeTrack {
 		File:        filepath.Base(t.Path),
 		BadgeColor:  formatColor(t.Format),
 		CurrentSong: current,
+		Fav:         fav,
 	}
 }

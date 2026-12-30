@@ -442,7 +442,7 @@ func TestDockListSnapToLyric(t *testing.T) {
 	}
 }
 
-// 并排双窗分离钮与磁吸合并 E2E；主界面无 btnDockNow 磁吸钮。
+// 磁吸钮已移除、置顶钮接入；并排双窗缝上分离钮仍可拆出歌词。
 func TestDockPairButtonsE2E(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -458,46 +458,68 @@ func TestDockPairButtonsE2E(t *testing.T) {
 		return nil
 	}
 
-	// d 态：点列表窗磁吸钮 → 拆出列表
+	// 三窗磁吸钮全部移除
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
 	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
 	app.Settle()
-	if ls := surfaceOf("list-root"); ls == nil {
-		t.Fatal("并排态列表窗应可见")
-	} else {
-		ls.Press("id:btnDockListWin")
-		app.Settle()
-	}
-	if inLyricListGroup(st.dockGroups.GetUntracked()) {
-		t.Fatalf("点列表窗钮应拆出列表：%v", st.dockGroups.GetUntracked())
-	}
-
-	// d 态：点歌词窗磁吸钮 → 拆出歌词
-	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
-	app.Settle()
-	if ys := surfaceOf("lyric-root"); ys == nil {
-		t.Fatal("并排态歌词窗应可见")
-	} else {
-		ys.Press("id:btnDockLyric")
-		app.Settle()
-	}
-	if inLyricListGroup(st.dockGroups.GetUntracked()) {
-		t.Fatalf("点歌词窗钮应拆出歌词：%v", st.dockGroups.GetUntracked())
-	}
-
-	// e 态：点歌词窗钮 → 吸列表成并排
-	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
-	app.Settle()
-	if ys := surfaceOf("lyric-root"); ys != nil {
-		ys.Press("id:btnDockLyric")
-		app.Settle()
-	}
-	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
-		t.Fatalf("e 态点歌词钮应吸列表：%v", st.dockGroups.GetUntracked())
-	}
-
 	if findID(win, "btnDockNow") != nil {
 		t.Fatal("主界面磁吸按钮 btnDockNow 不应显示")
 	}
+	ls := surfaceOf("list-root")
+	if ls == nil {
+		t.Fatal("并排态列表窗应可见")
+	}
+	if findID(ls, "btnDockListWin") != nil {
+		t.Fatal("列表窗磁吸钮 btnDockListWin 已移除")
+	}
+	if ys := surfaceOf("lyric-root"); ys != nil && findID(ys, "btnDockLyric") != nil {
+		t.Fatal("歌词窗磁吸钮 btnDockLyric 已移除")
+	}
+
+	// d 态：点并排窗内歌词缝上的分离钮 → 拆出歌词
+	if findID(ls, "undock-lyric-seam") == nil {
+		t.Fatal("并排窗内应显示歌词分离钮 undock-lyric-seam")
+	}
+	ls.Press("id:undock-lyric-seam")
+	app.Settle()
+	if inLyricListGroup(st.dockGroups.GetUntracked()) {
+		t.Fatalf("点歌词分离钮应拆出歌词：%v", st.dockGroups.GetUntracked())
+	}
+
+	// 各窗置顶钮：点击切换置顶态并下发窗口层级
+	if findID(win, "btnPinMain") == nil {
+		t.Fatal("主窗应显示 btnPinMain")
+	}
+	win.Press("id:btnPinMain")
+	app.Settle()
+	if !st.pinMain.GetUntracked() {
+		t.Fatal("点 btnPinMain 后主窗应置顶")
+	}
+	if !hasWindowLevel(win.Window(), desktop.WindowLevelFloating) {
+		t.Fatal("主窗置顶应下发 SetWindowLevel(Floating)")
+	}
+	win.Press("id:btnPinMain")
+	app.Settle()
+	if st.pinMain.GetUntracked() || !hasWindowLevel(win.Window(), desktop.WindowLevelNormal) {
+		t.Fatal("再次点击应取消置顶并下发 WindowLevelNormal")
+	}
+
+	if lsurf := surfaceOf("list-root"); lsurf == nil || findID(lsurf, "btnPinList") == nil {
+		t.Fatal("列表窗应显示 btnPinList")
+	}
+	if yn := surfaceOf("lyric-root"); yn == nil || findID(yn, "btnPinLyric") == nil {
+		t.Fatal("歌词窗应显示 btnPinLyric")
+	}
+}
+
+func hasWindowLevel(reqs []nsgotest.WindowRequest, level core.WindowLevel) bool {
+	for _, r := range reqs {
+		if r.Action == nsgotest.WindowSetLevel && r.Level == level {
+			return true
+		}
+	}
+	return false
 }
 
 // F2 正交（03 #10）：合并态收起列表 → 主窗缩到播放区高；展开恢复 660。

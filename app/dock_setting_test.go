@@ -43,16 +43,28 @@ func TestDockMagnetSwitchOffDisablesButtonsAndSnap(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 	win := app.Surface("index:0")
 
-	// 主界面磁吸按钮 btnDockNow 已移除（开启态也不显示）
+	// 主界面磁吸按钮 btnDockNow 已移除；置顶钮 btnPinMain 常显（与磁吸开关无关）
 	if findID(win, "btnDockNow") != nil {
 		t.Fatal("主界面不应再显示磁吸按钮 btnDockNow")
+	}
+	if findID(win, "btnPinMain") == nil {
+		t.Fatal("主窗标题栏应显示置顶钮 btnPinMain")
 	}
 	st.lyricOpen.Set(true)
 	st.applyDock()
 	app.Settle()
 	lsurf := surfaceOf(app, "lyric-root")
-	if lsurf == nil || findID(lsurf, "btnDockLyric") == nil {
-		t.Fatal("开启态独立歌词窗应显示磁吸钮 btnDockLyric")
+	if lsurf == nil {
+		t.Fatal("独立歌词窗应可见")
+	}
+	if findID(lsurf, "btnDockLyric") != nil {
+		t.Fatal("歌词窗磁吸钮 btnDockLyric 已移除")
+	}
+	if findID(lsurf, "btnPinLyric") == nil {
+		t.Fatal("歌词窗标题栏应显示置顶钮 btnPinLyric")
+	}
+	if findID(lsurf, "lqFollow") != nil {
+		t.Fatal("歌词窗标题栏不应再显示跟随中 lqFollow")
 	}
 	if findID(win, "undock-list") == nil {
 		t.Fatal("开启态主窗内列表缝应显示分离按钮 undock-list")
@@ -69,7 +81,10 @@ func TestDockMagnetSwitchOffDisablesButtonsAndSnap(t *testing.T) {
 		t.Fatal("关闭后分离按钮 undock-list 不应显示")
 	}
 	if findID(lsurf, "btnDockLyric") != nil {
-		t.Fatal("关闭后歌词磁吸钮 btnDockLyric 不应显示")
+		t.Fatal("歌词磁吸钮 btnDockLyric 始终不应显示")
+	}
+	if findID(lsurf, "btnPinLyric") == nil {
+		t.Fatal("关闭磁吸不影响歌词窗置顶钮 btnPinLyric")
 	}
 
 	mf := st.currentFrame("main")
@@ -85,11 +100,14 @@ func TestDockMagnetSwitchOffDisablesButtonsAndSnap(t *testing.T) {
 	app.Settle()
 	ilistSurf := surfaceOf(app, "list-root")
 	if ilistSurf == nil || findID(ilistSurf, "btnDockListWin") != nil {
-		t.Fatal("关闭后独立列表窗磁吸钮 btnDockListWin 不应显示")
+		t.Fatal("独立列表窗磁吸钮 btnDockListWin 已移除")
+	}
+	if ilistSurf == nil || findID(ilistSurf, "btnPinList") == nil {
+		t.Fatal("独立列表窗标题栏应显示置顶钮 btnPinList")
 	}
 	lyricSurf2 := surfaceOf(app, "lyric-root")
 	if lyricSurf2 == nil || findID(lyricSurf2, "btnDockLyric") != nil {
-		t.Fatal("关闭后独立歌词窗磁吸钮 btnDockLyric 不应显示")
+		t.Fatal("独立歌词窗磁吸钮 btnDockLyric 已移除")
 	}
 	for _, r := range []string{regionNow, regionList, regionLyric} {
 		gBefore := st.dockGroups.GetUntracked()

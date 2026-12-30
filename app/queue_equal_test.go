@@ -25,6 +25,7 @@ func TestQueueEqualDetectsDisplayChange(t *testing.T) {
 		{"Artist 艺人", func(f *fakeTrack) { f.Artist = "新" }},
 		{"File 文件名", func(f *fakeTrack) { f.File = "b.mp3" }},
 		{"BadgeColor 徽标色", func(f *fakeTrack) { f.BadgeColor = 0x123456 }},
+		{"Fav 收藏标记", func(f *fakeTrack) { f.Fav = true }},
 	} {
 		t.Run(mut.name, func(t *testing.T) {
 			b := base

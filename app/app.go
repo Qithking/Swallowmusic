@@ -14,6 +14,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"net/url"
@@ -109,7 +110,11 @@ type state struct {
 	bitInfo        *core.Signal[string]                // 输出协商文案（R06 ①）
 	devList        *core.Signal[[]audio.Device]        // 输出设备列表（R07 ① 响应式）
 	coverData      []byte                              // 当前封面字节（R15）
+	cover          *core.Signal[[]byte]                // 封面字节响应式（播放窗封面渲染）
 	coverTrackID   int64                               // 封面已读的曲目
+	pinMain        *core.Signal[bool]                  // 主窗置顶
+	pinList        *core.Signal[bool]                  // 列表窗置顶
+	pinLyric       *core.Signal[bool]                  // 歌词窗置顶
 	lyricRef       core.Ref                            // 歌词滚动引用（跟随当前行）
 	libView        *core.Signal[string]                // 列表视图 queue/library/fav（R05）
 	dockGroups     *core.Signal[[][]string]            // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
@@ -177,6 +182,10 @@ func App(app *core.Scope, st *state) {
 	st.frame = core.NewSignal(app, 0)
 	st.elapsed = core.NewSignal(app, 76*time.Second)
 	st.fav = core.NewSignal(app, false) // 定稿 R02 截图：当前曲目未点亮收藏
+	st.cover = core.NewSignalFunc(app, []byte(nil), bytes.Equal)
+	st.pinMain = core.NewSignal(app, false)
+	st.pinList = core.NewSignal(app, false)
+	st.pinLyric = core.NewSignal(app, false)
 	st.mode = core.NewSignal(app, 0)
 	st.muted = core.NewSignal(app, false)
 	st.volume = core.NewSignal(app, 100)
@@ -1020,6 +1029,7 @@ func (st *state) syncFromPlayer() {
 			lines, _ := library.ReadLyric(t.Path)
 			st.lyricLines.Set(lines)
 			st.coverData = library.CoverBytes(t.Path)
+			st.cover.Set(st.coverData)
 			if t.ID != st.streamTrackID {
 				st.startStream(t) // 真实文件则起流出流（4-D.3）；Gapless 无缝切轨时流已在新曲，不重建
 			}
@@ -1060,11 +1070,20 @@ func (st *state) refreshQueue() {
 		return
 	}
 	cur := st.ps.CurrentID()
+	favSet := map[int64]bool{}
+	if ids, ferr := storage.NewFavRepo(db).List(); ferr == nil {
+		for _, id := range ids {
+			favSet[id] = true
+		}
+	}
 	views := make([]fakeTrack, 0, len(list))
 	for _, t := range list {
-		views = append(views, viewTrack(t, t.ID == cur))
+		views = append(views, viewTrack(t, t.ID == cur, favSet[t.ID]))
 	}
 	st.queue.Set(views)
+	if st.fav != nil && cur != 0 {
+		st.fav.Set(favSet[cur])
+	}
 	// 选中行不在当前视图（被删/被滤）即清（工具条目标随之失效）
 	if id := st.selID.GetUntracked(); id != "" {
 		hit := false
@@ -1177,12 +1196,98 @@ func (st *state) tbAdd() {
 }
 
 // tbRemove 工具条「−」：从当前 tab 列表移除选中曲目（R05）。
+// togglePin 切换窗口置顶（浮于普通窗口之上）。
+func (st *state) togglePin(key string) {
+	var sig *core.Signal[bool]
+	switch key {
+	case "main":
+		sig = st.pinMain
+	case "list":
+		sig = st.pinList
+	case "lyric":
+		sig = st.pinLyric
+	default:
+		return
+	}
+	if sig == nil {
+		return
+	}
+	on := !sig.GetUntracked()
+	sig.Set(on)
+	if w := st.windowOf(key); w != nil && w.Scope() != nil {
+		level := desktop.WindowLevelNormal
+		if on {
+			level = desktop.WindowLevelFloating
+		}
+		desktop.SetWindowLevel(w.Scope(), level)
+	}
+	if on {
+		st.notify("已置顶当前窗口")
+	} else {
+		st.notify("已取消置顶")
+	}
+}
+
+// toggleCurrentFav 收藏/取消收藏当前播放曲目（写入 favs 表，R14）。
+func (st *state) toggleCurrentFav() {
+	if st.ps == nil || db == nil {
+		st.fav.Set(!st.fav.GetUntracked())
+		return
+	}
+	t, ok := st.ps.Current()
+	if !ok {
+		return
+	}
+	fav, err := storage.NewFavRepo(db).Toggle(t.ID)
+	if err != nil {
+		st.notify("收藏失败：" + err.Error())
+		return
+	}
+	st.fav.Set(fav)
+	if fav {
+		st.notify("已收藏，可在「我的收藏」查看")
+	} else {
+		st.notify("已取消收藏")
+	}
+	st.refreshQueue()
+}
+
+// toggleFavID 按曲目 id 收藏/取消收藏（列表收藏操作列）。
+func (st *state) toggleFavID(id string) {
+	if db == nil {
+		return
+	}
+	tid, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return
+	}
+	fav, err := storage.NewFavRepo(db).Toggle(tid)
+	if err != nil {
+		st.notify("收藏失败：" + err.Error())
+		return
+	}
+	if st.ps != nil && st.ps.CurrentID() == tid {
+		st.fav.Set(fav)
+	}
+	if fav {
+		st.notify("已收藏")
+	} else {
+		st.notify("已取消收藏")
+	}
+	st.refreshQueue()
+}
+
 func (st *state) tbRemove() {
 	id := st.selID.GetUntracked()
 	if id == "" {
 		st.notify("先单击选中一行，再移除")
 		return
 	}
+	st.removeID(id)
+}
+
+// removeID 按 id 从当前视图移除（队列=出队，收藏=取消收藏，音乐库=移除曲目记录）。
+func (st *state) removeID(id string) {
 	tid, err := strconv.ParseInt(id, 10, 64)
 	if err != nil || db == nil {
 		return

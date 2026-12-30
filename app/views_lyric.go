@@ -52,7 +52,7 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 			}
 		},
 		Children: []core.Node{
-			// 标题栏：歌词名/作者 + 跟随态 + 圆点指示 + 关闭；整条可拖窗。
+			// 标题栏：歌词名/作者 + 置顶 + 关闭；整条可拖窗。
 			core.View{
 				TestID:  "barLyric",
 				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
@@ -80,35 +80,7 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 						MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					},
 					core.View{Style: core.Style{FlexGrow: 1}},
-					// 跟随态徽标（静态「跟随中」；手滚后变「手动滚动」为原型交互，未落地）。
-					core.View{
-						TestID: "lqFollow",
-						Style: core.Style{
-							Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink,
-						},
-						Children: []core.Node{
-							core.Icon{SVG: lucide.CornerDownLeft(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), Color: core.RGB(cStateOk)}},
-							core.Text{Content: "跟随中", Style: core.Style{FontSize: 10, Color: core.RGB(cStateOk)}, MaxLines: 1},
-						},
-					},
-					core.Show{When: st.dockMagnetOnUI, Then: func(*core.Scope) core.Node {
-						return base.Button{TestID: "btnDockLyric", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionLyric) },
-							Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-							StyleFunc: func() core.Style {
-								s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}, Active: &core.Style{Opacity: core.Alpha(0.85)}}
-								if dockedState(st.dockGroups.Get(), regionLyric) {
-									s.Background = colAccentSoft()
-								}
-								return s
-							},
-							Children: []core.Node{core.Icon{SVG: lucide.CircleDot(), StyleFunc: func() core.Style {
-								c := core.RGB(cIcon)
-								if dockedState(st.dockGroups.Get(), regionLyric) {
-									c = core.RGB(cAccentHi)
-								}
-								return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
-							}}}}
-					}},
+					pinButton("btnPinLyric", st.pinLyric, func() { st.togglePin("lyric") }),
 					barBtn("btnLyricClose", lucide.X(), hideLyric),
 				},
 			},

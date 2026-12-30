@@ -92,10 +92,13 @@ func TestListSortSelectConfirm(t *testing.T) {
 	if rv.Style.BorderWidth <= 0 {
 		t.Fatalf("选中行应有描边，bw=%v", rv.Style.BorderWidth)
 	}
-	for _, sel := range []string{"id:btnTbRemove", "id:btnTbUp", "id:btnTbDown"} {
+	for _, sel := range []string{"id:btnTbUp", "id:btnTbDown"} {
 		if win.Find(sel).Props.Disabled {
 			t.Fatalf("%s 选中后应解禁", sel)
 		}
+	}
+	if findID(win, "btnTbRemove") != nil {
+		t.Fatal("底部工具条不再显示 btnTbRemove（删除改为列表行操作列）")
 	}
 	// 单击不切歌（§4 选中≠播放）：非当前行验证
 	nonCur := ""
@@ -207,8 +210,8 @@ func TestToolbarMoveRemove(t *testing.T) {
 	if st.ps.Queue()[1] != q[1] {
 		t.Fatalf("下移后应回到第 2 位：%v", st.ps.Queue())
 	}
-	// 移除：选中行出队，队列长度 -1
-	win.Press("id:btnTbRemove")
+	// 移除：点选中行的操作列（删除）→ 出队，队列长度 -1
+	win.Press("id:rowAct-" + mid)
 	app.Settle()
 	for _, id := range st.ps.Queue() {
 		if id == q[1] {

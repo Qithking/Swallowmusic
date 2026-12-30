@@ -322,23 +322,7 @@ func (st *state) listRegionChildren(cx *core.Scope) []core.Node {
 					core.Icon{TestID: "listLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}},
 					core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
 					core.View{Style: core.Style{FlexGrow: 1}},
-					core.Show{When: st.dockMagnetOnUI, Then: func(*core.Scope) core.Node {
-						return base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
-							StyleFunc: func() core.Style {
-								s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
-								if dockedState(st.dockGroups.Get(), regionList) {
-									s.Background = colAccentSoft()
-								}
-								return s
-							},
-							Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
-								c := core.RGB(cIcon)
-								if dockedState(st.dockGroups.Get(), regionList) {
-									c = core.RGB(cAccentHi)
-								}
-								return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
-							}}}}
-					}},
+					pinButton("btnPinList", st.pinList, func() { st.togglePin("list") }),
 					base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
 						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
 						Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
@@ -467,6 +451,31 @@ func statusHooks(st *state) core.Node {
 	}
 }
 
+// pinButton 是各窗口标题栏的置顶钮（点亮=浮于普通窗口之上）。
+func pinButton(testID string, pin *core.Signal[bool], onPress func()) core.Node {
+	on := func() bool { return pin != nil && pin.Get() }
+	return base.Button{
+		TestID:  testID,
+		Hint:    "置顶窗口",
+		OnPress: func(core.PressEvent) { onPress() },
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		StyleFunc: func() core.Style {
+			s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}, Active: &core.Style{Opacity: core.Alpha(0.85)}}
+			if on() {
+				s.Background = colAccentSoft()
+			}
+			return s
+		},
+		Children: []core.Node{core.Icon{SVG: lucide.Pin(), StyleFunc: func() core.Style {
+			c := core.RGB(cIcon)
+			if on() {
+				c = core.RGB(cAccentHi)
+			}
+			return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+		}}},
+	}
+}
+
 // titleBar 是 34px 自绘标题栏（整条可拖窗，钮区排除；应用名绝对居中叠在右侧钮之上，与原型一致）。
 func titleBar(cx *core.Scope, st *state) core.Node {
 	tbBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, active func() bool, onPress func(core.PressEvent)) core.Node {
@@ -560,6 +569,7 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 			core.Icon{TestID: "tbLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}}, // 品牌燕形
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
+			pinButton("btnPinMain", st.pinMain, func() { st.togglePin("main") }),
 			core.View{
 				TestID: "tbTraffic",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
@@ -771,6 +781,19 @@ func nowInfo(st *state) core.Node {
 					BorderWidth: 1, BorderColor: core.RGBA(0x0F172A, 0.06),
 					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 18, Color: core.RGBA(0x000000, 0.22)}},
 				},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return st.cover != nil && len(st.cover.Get()) > 0 },
+						Then: func(*core.Scope) core.Node {
+							return core.Image{
+								TestID:     "coverImg",
+								SourceFunc: func() core.ImageSource { return core.ImageSource{Data: st.cover.Get()} },
+								ResizeMode: core.Cover,
+								Style:      core.Style{Width: core.Pct(100), Height: core.Pct(100)},
+							}
+						},
+					},
+				},
 			},
 			core.View{
 				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Gap: 5},
@@ -795,10 +818,8 @@ func nowInfo(st *state) core.Node {
 								},
 							},
 							base.Button{
-								TestID: "btnFav",
-								OnPress: func(core.PressEvent) {
-									st.fav.Set(!st.fav.GetUntracked())
-								},
+								TestID:  "btnFav",
+								OnPress: func(core.PressEvent) { st.toggleCurrentFav() },
 								StyleFunc: func() core.Style {
 									s := core.Style{
 										Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 999,
@@ -1255,6 +1276,7 @@ func listHead(st *state) core.Node {
 			th("thTitle", "标题 / 艺术家", "title", 0, true, core.TextAlignStart),
 			th("thFmt", "格式", "bitrate_kbps", 52, false, core.TextAlignCenter),
 			th("thDur", "时长", "duration_ms", 38, false, core.TextAlignEnd),
+			core.View{TestID: "thAction", Style: core.Style{Width: core.Pt(24), Height: core.Pt(18), FlexShrink: core.NoShrink}},
 		},
 	}
 }
@@ -1340,16 +1362,34 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 	if cur {
 		titleWeight = core.FontWeightBold
 	}
-	nm := core.View{
-		Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column},
+	rowFav := func() bool {
+		for _, r := range st.queue.Get() {
+			if r.ID == t.ID {
+				return r.Fav
+			}
+		}
+		return false
+	}
+	titleLine := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Text{
 				Content: fmt.Sprintf("%s - %s", t.Artist, t.Title),
 				Style: core.Style{
 					FontSize: 12, FontWeight: titleWeight, Color: core.RGB(cText1), LineHeight: 18,
+					FlexGrow: 1, MinWidth: core.Pt(0),
 				},
 				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			},
+			core.Show{When: rowFav, Then: func(*core.Scope) core.Node {
+				return core.Icon{TestID: "rowFavMark-" + t.ID, SVG: lucide.Heart(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), FlexShrink: core.NoShrink, Color: core.RGB(cAccentHi)}}
+			}},
+		},
+	}
+	nm := core.View{
+		Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column},
+		Children: []core.Node{
+			titleLine,
 			core.Text{
 				Content: metaLine(t),
 				Style: core.Style{
@@ -1392,6 +1432,44 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 		},
 	}
 
+	// 操作列（时长之后）：音乐库=收藏，收藏/播放队列=删除。
+	act := base.Button{
+		TestID: "rowAct-" + t.ID,
+		OnPress: func(core.PressEvent) {
+			if st.libView.GetUntracked() == "library" {
+				st.toggleFavID(t.ID)
+			} else {
+				st.removeID(t.ID)
+			}
+		},
+		StyleFunc: func() core.Style {
+			s := core.Style{
+				Width: core.Pt(24), Height: core.Pt(24), FlexShrink: core.NoShrink, CornerRadius: 6,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{Background: core.RGB(cSurface2)},
+			}
+			if st.libView.Get() == "library" && rowFav() {
+				s.Background = colAccentSoft()
+			}
+			return s
+		},
+		Children: []core.Node{core.Icon{
+			SVGFunc: func() *core.SVG {
+				if st.libView.Get() == "library" {
+					return lucide.Heart()
+				}
+				return lucide.Trash()
+			},
+			StyleFunc: func() core.Style {
+				c := colText3()
+				if st.libView.Get() == "library" && rowFav() {
+					c = core.RGB(cAccentHi)
+				}
+				return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+			},
+		}},
+	}
+
 	return core.View{
 		TestID: "row-" + t.ID,
 		// 选中行：1px accent 描边（原型 .row.sel = outline stroke-focus）。
@@ -1421,7 +1499,7 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 				publishNowPlaying(st.scope, st)
 			}
 		},
-		Children: []core.Node{num, nm, fm, dur},
+		Children: []core.Node{num, nm, fm, dur, act},
 	}
 }
 
@@ -1540,20 +1618,63 @@ func listTools(cx *core.Scope, st *state) core.Node {
 		},
 	}
 
+	tabIs := func(view string) func() bool {
+		return func() bool { return st.libView.Get() == view }
+	}
+	showOn := func(view string, node func() core.Node) core.Node {
+		return core.Show{When: tabIs(view), Then: func(*core.Scope) core.Node { return node() }}
+	}
+	quickBox := core.View{
+		TestID: "quickBox",
+		Style: core.Style{
+			FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+			Padding:    core.Edges{Left: 7, Right: 7},
+			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder), CornerRadius: 8,
+		},
+		Children: []core.Node{
+			iconNode(lucide.Search(), 13, colText3()),
+			core.Input{
+				TestID:      "quickInput",
+				Placeholder: "快速搜索（⌘F）",
+				Value:       st.query.Get,
+				Ref:         &st.searchRef, // h13 Ctrl+F/⌘F 聚焦目标
+				OnChange:    func(text string) { st.query.Set(text); st.refreshQueue() },
+				Style: core.Style{
+					FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11,
+					Color: core.RGB(cText1), PlaceholderColor: colText3(),
+					Background: core.Transparent, Padding: core.All(0),
+				},
+			},
+			quickClear,
+		},
+	}
+
 	return core.View{
 		TestID: "listTools",
 		Style: core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Edges{Top: 1},
 		},
 		Children: []core.Node{
-			tbtn("btnTbAdd", lucide.FolderPlus(), func() bool { return st.ls == nil }, func() {
-				// 用户口径（2026-12-29）：+ = 添加文件夹（同菜单「添加文件夹…」）
-				st.pickFolder()
+			// 音乐库：添加收藏目录 + 重新扫描
+			showOn("library", func() core.Node {
+				b := tbtn("btnTbAdd", lucide.FolderPlus(), func() bool { return st.ls == nil }, func() { st.pickFolder() })
+				if v, ok := b.(base.Button); ok {
+					v.Hint = "添加收藏目录"
+					return v
+				}
+				return b
 			}),
-			tbtn("btnTbRemove", lucide.Minus(), needSel, func() { st.tbRemove() }),
-			core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), Background: core.RGB(cBorder), Margin: core.Edges{Left: 3, Right: 3}}},
-			tbtn("btnTbUp", lucide.ArrowUp(), needSel, func() { st.tbMoveSel(-1) }),
-			tbtn("btnTbDown", lucide.ArrowDown(), needSel, func() { st.tbMoveSel(1) }),
+			showOn("library", func() core.Node {
+				return tbtn("btnTbRescan", lucide.RefreshCw(), func() bool { return st.ls == nil }, func() {
+					st.rescanAll()
+					st.notify("已重新扫描音乐库")
+				})
+			}),
+			// 播放队列：上移 + 下移
+			showOn("queue", func() core.Node { return tbtn("btnTbUp", lucide.ArrowUp(), needSel, func() { st.tbMoveSel(-1) }) }),
+			showOn("queue", func() core.Node { return tbtn("btnTbDown", lucide.ArrowDown(), needSel, func() { st.tbMoveSel(1) }) }),
+			// 所有 tab 公共：快速搜索 + 清空 + 歌词开关
+			quickBox,
 			tbtn("btnClearQueue", lucide.ListX(), func() bool { return st.queue.Get() == nil || len(st.queue.Get()) == 0 }, func() {
 				// 清空当前 tab 列表 = 先弹确认（R05 ③ 用户口径）
 				if st.libView.GetUntracked() == "queue" {
@@ -1562,30 +1683,6 @@ func listTools(cx *core.Scope, st *state) core.Node {
 					st.clearQueueNow()
 				}
 			}),
-			core.View{
-				TestID: "quickBox",
-				Style: core.Style{
-					FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(28), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
-					Padding:    core.Edges{Left: 7, Right: 7},
-					Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder), CornerRadius: 8,
-				},
-				Children: []core.Node{
-					iconNode(lucide.Search(), 13, colText3()),
-					core.Input{
-						TestID:      "quickInput",
-						Placeholder: "快速搜索（⌘F）",
-						Value:       st.query.Get,
-						Ref:         &st.searchRef, // h13 Ctrl+F/⌘F 聚焦目标
-						OnChange:    func(text string) { st.query.Set(text); st.refreshQueue() },
-						Style: core.Style{
-							FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 11,
-							Color: core.RGB(cText1), PlaceholderColor: colText3(),
-							Background: core.Transparent, Padding: core.All(0),
-						},
-					},
-					quickClear,
-				},
-			},
 			core.Text{TestID: "quickCount", Style: core.Style{Display: core.DisplayNone}},
 			lyricPill,
 		},
