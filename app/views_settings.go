@@ -18,23 +18,6 @@ func settingsView(st *state) core.Node {
 		}
 	}
 
-	traffic := func(testID string, c uint32, onPress func()) core.Node {
-		var press func(core.PressEvent)
-		if onPress != nil {
-			press = func(core.PressEvent) { onPress() }
-		}
-		return base.Button{
-			TestID:  testID,
-			OnPress: press,
-			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-			Style: core.Style{
-				Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 999,
-				Background: core.RGB(c),
-				Active:     &core.Style{Opacity: core.Alpha(0.8)},
-			},
-		}
-	}
-
 	return core.View{
 		TestID: "settings-root",
 		// R16 录制态：hkRecording 期间接住任意键（先于应用级绑定与控件）。
@@ -105,9 +88,9 @@ func settingsView(st *state) core.Node {
 						TestID: "setTraffic",
 						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
 						Children: []core.Node{
-							traffic("btnSetClose", cTrafficRed, hideSettings),
-							traffic("btnSetMin", cTrafficYellow, nil),
-							traffic("btnSetNop", cTrafficGreen, nil),
+							trafficButton("btnSetClose", cTrafficRed, lucide.X(), hideSettings),
+							trafficButton("btnSetMin", cTrafficYellow, lucide.Minus(), nil),
+							trafficButton("btnSetNop", cTrafficGreen, lucide.Maximize2(), nil),
 						},
 					},
 					// 非 macOS 的右上关闭钮（原型 setActions；macOS 基线隐藏）。

@@ -15,8 +15,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -459,17 +462,7 @@ func App(app *core.Scope, st *state) {
 		Width:   30,
 		View:    func(cx *core.Scope) core.Node { return trayIcon(cx, st) },
 		Panel:   st.mini,
-		Menu: func() []desktop.MenuItem {
-			playing := st.playing.GetUntracked()
-			return []desktop.MenuItem{
-				{Label: "播放", Disabled: playing, OnSelect: func() { setPlaying(st, true) }},
-				{Label: "暂停", Disabled: !playing, OnSelect: func() { setPlaying(st, false) }},
-				{Label: "显示主界面", OnSelect: func() { st.showRegions() }},
-				{Label: "睡眠定时", Items: sleepMenu(st)},
-				{Separator: true},
-				{Label: "退出", Role: desktop.MenuQuit},
-			}
-		},
+		Menu:    func() []desktop.MenuItem { return trayMenu(st) },
 	})
 
 	// 全局快捷键（R16 前置）：ctrl+alt+space 切 mini 面板。
@@ -1543,6 +1536,126 @@ func sleepAction(st *state) sleep.Action {
 		return sleep.Quit
 	}
 	return sleep.Pause
+}
+
+// trayMenu 托盘/菜单栏右键菜单：播放/暂停（合并为同一开关项）、上一首、下一首、
+// 睡眠定时、显示主界面、设置、检查更新、退出。
+func trayMenu(st *state) []desktop.MenuItem {
+	playing := st.playing.GetUntracked()
+	toggleLabel := "播放"
+	if playing {
+		toggleLabel = "暂停"
+	}
+	return []desktop.MenuItem{
+		{Label: toggleLabel, OnSelect: func() { setPlaying(st, !st.playing.GetUntracked()) }},
+		{Label: "上一首", OnSelect: func() { prevTrack(st) }},
+		{Label: "下一首", OnSelect: func() { nextTrack(st) }},
+		{Separator: true},
+		{Label: "睡眠定时", Items: sleepMenu(st)},
+		{Separator: true},
+		{Label: "显示主界面", OnSelect: func() { st.showRegions() }},
+		{Label: "设置…", OnSelect: func() { showSettings(st) }},
+		{Label: "检查更新", OnSelect: func() { st.checkUpdates() }},
+		{Separator: true},
+		{Label: "退出", Role: desktop.MenuQuit},
+	}
+}
+
+// 当前版本（与 app/nsgo.yaml 的 version 对齐；构建注入的 core.App().Version 优先）。
+const fallbackAppVersion = "0.1.0"
+
+// 检查更新的远程来源（测试可替换）。
+var fetchLatestRelease = fetchLatestReleaseGitHub
+
+func currentAppVersion() string {
+	if v := strings.TrimSpace(core.App().Version); v != "" {
+		return strings.TrimPrefix(v, "v")
+	}
+	return fallbackAppVersion
+}
+
+// fetchLatestReleaseGitHub 读取 GitHub 最新 Release 的 tag 与页面地址。
+func fetchLatestReleaseGitHub() (tag, htmlURL string, err error) {
+	client := &http.Client{Timeout: 8 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/Qithking/Swallowmusic/releases/latest", nil)
+	if err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "SwallowMusic/"+currentAppVersion())
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", "", fmt.Errorf("GitHub 返回 HTTP %d", resp.StatusCode)
+	}
+	var body struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return "", "", err
+	}
+	if strings.TrimSpace(body.TagName) == "" {
+		return "", "", fmt.Errorf("未找到版本号")
+	}
+	return body.TagName, body.HTMLURL, nil
+}
+
+// isNewerVersion 判断 latest 是否比 current 新（按点分数字比较，忽略 v 前缀与非数字后缀）。
+func isNewerVersion(latest, current string) bool {
+	parse := func(v string) [3]int {
+		var out [3]int
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		if i := strings.IndexAny(v, "-+ "); i >= 0 {
+			v = v[:i]
+		}
+		for i, part := range strings.Split(v, ".") {
+			if i >= len(out) {
+				break
+			}
+			n, _ := strconv.Atoi(part)
+			out[i] = n
+		}
+		return out
+	}
+	a, b := parse(latest), parse(current)
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return false
+}
+
+// checkUpdates 异步检查 GitHub 最新 Release，结果通过窗内提示与系统通知反馈。
+func (st *state) checkUpdates() {
+	st.notify("正在检查更新…")
+	go func() {
+		tag, _, err := fetchLatestRelease()
+		if st.scope == nil {
+			return
+		}
+		st.scope.Post(func() {
+			if err != nil {
+				st.notify("检查更新失败：" + err.Error())
+				return
+			}
+			cur := currentAppVersion()
+			if isNewerVersion(tag, cur) {
+				st.notify("发现新版本 " + tag)
+				_ = st.scope.ShowNotification(core.Notification{
+					ID:    "swallowmusic.update",
+					Title: "发现新版本 " + tag,
+					Body:  "当前版本 v" + cur + "，请前往 GitHub Releases 下载更新。",
+				}, nil)
+				return
+			}
+			st.notify("当前已是最新版本 v" + cur)
+		})
+	}()
 }
 
 // sleepMenu 托盘「睡眠定时」子菜单（R20 仅预设档位 + 关闭）。

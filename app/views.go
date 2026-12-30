@@ -476,6 +476,28 @@ func pinButton(testID string, pin *core.Signal[bool], onPress func()) core.Node 
 	}
 }
 
+// trafficButton 是窗口红绿灯圆钮（关闭/最小化/缩放），圆内嵌对应图标。
+func trafficButton(testID string, c uint32, svg *core.SVG, onPress func()) core.Node {
+	var press func(core.PressEvent)
+	if onPress != nil {
+		press = func(core.PressEvent) { onPress() }
+	}
+	return base.Button{
+		TestID:  testID,
+		OnPress: press,
+		Style: core.Style{
+			Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 999,
+			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			Background: core.RGB(c),
+			Active:     &core.Style{Opacity: core.Alpha(0.8)},
+		},
+		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
+		Children: []core.Node{
+			iconNode(svg, 7, core.RGBA(0x12161D, 0.58)),
+		},
+	}
+}
+
 // titleBar 是 34px 自绘标题栏（整条可拖窗，钮区排除；应用名绝对居中叠在右侧钮之上，与原型一致）。
 func titleBar(cx *core.Scope, st *state) core.Node {
 	tbBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, active func() bool, onPress func(core.PressEvent)) core.Node {
@@ -521,23 +543,6 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 		return node
 	}
 
-	traffic := func(testID string, c uint32, onPress func()) core.Node {
-		return base.Button{
-			TestID: testID,
-			OnPress: func(e core.PressEvent) {
-				if onPress != nil {
-					onPress()
-				}
-			},
-			Style: core.Style{
-				Width: core.Pt(12), Height: core.Pt(12), CornerRadius: 999,
-				Background: core.RGB(c),
-				Active:     &core.Style{Opacity: core.Alpha(0.8)},
-			},
-			Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOff},
-		}
-	}
-
 	hideMain := func() { st.hideRegions() }
 
 	return core.View{
@@ -574,9 +579,9 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 				TestID: "tbTraffic",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
 				Children: []core.Node{
-					traffic("tlClose", cTrafficRed, hideMain),
-					traffic("tlMin", cTrafficYellow, hideMain),
-					traffic("tlZoom", cTrafficGreen, nil),
+					trafficButton("tlClose", cTrafficRed, lucide.X(), func() { hideMain() }),
+					trafficButton("tlMin", cTrafficYellow, lucide.Minus(), func() { hideMain() }),
+					trafficButton("tlZoom", cTrafficGreen, lucide.Maximize2(), nil),
 				},
 			},
 			// 应用名：绝对居中、不接指针（btnMenuMain 已删，左侧为齿轮/向下/向左钮）。
@@ -1302,7 +1307,7 @@ func listBody(cx *core.Scope, st *state) core.Node {
 						func() []fakeTrack { return st.queue.Get() },
 						func(t fakeTrack) string { return t.ID },
 						func(_ *core.Scope, item func() fakeTrack, index func() int) core.Node {
-							return queueRow(item(), index(), st)
+							return queueRow(item, index, st)
 						},
 					),
 				},
@@ -1313,76 +1318,86 @@ func listBody(cx *core.Scope, st *state) core.Node {
 }
 
 // queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。
-func queueRow(t fakeTrack, i int, st *state) core.Node {
-	cur := t.CurrentSong
-	row := core.Style{
-		Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-		MinHeight: core.Pt(38), Padding: core.Edges{Top: 3, Right: 8, Bottom: 3, Left: 6},
-		CornerRadius: 6,
-	}
-	if i%2 == 1 && st.zebra != nil && st.zebra.Get() {
-		row.Background = core.RGB(cListAlt)
-	}
-	if cur {
-		row.Background = colAccentSoft12()
-		row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
-	} else {
-		row.Hover = &core.Style{Background: core.RGB(cListHover)}
+// 行节点按曲目 id 复用（core.Each），所以所有随曲目/序号/播放态变化的内容都必须
+// 通过 item()/index() 与 StyleFunc/ContentFunc/Show 响应式读取，避免闭包捕获旧值。
+func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
+	id := item().ID
+
+	curFlag := func() bool { return item().CurrentSong }
+	rowStyle := func() core.Style {
+		cur := curFlag()
+		row := core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+			MinHeight: core.Pt(38), Padding: core.Edges{Top: 3, Right: 8, Bottom: 3, Left: 6},
+			CornerRadius: 6,
+		}
+		if !cur && index()%2 == 1 && st.zebra != nil && st.zebra.Get() {
+			row.Background = core.RGB(cListAlt)
+		}
+		if cur {
+			row.Background = colAccentSoft12()
+			row.Shadows = []core.BoxShadow{{Offset: core.Point{X: 2}, Color: core.RGB(cAccent), Inset: true}}
+		} else {
+			row.Hover = &core.Style{Background: core.RGB(cListHover)}
+		}
+		return row
 	}
 
-	var num core.Node
-	if cur {
-		// 当前行：4 根均衡器柱（原型 eq，静态高度仿截图）。
-		heights := []core.Points{6, 11, 8, 13}
-		eq := make([]core.Node, 0, 4)
-		for _, hh := range heights {
-			eq = append(eq, core.View{
-				Style: core.Style{Width: core.Pt(2.5), Height: core.Pt(hh), CornerRadius: 1, Background: core.RGB(cAccentHi)},
-			})
-		}
-		num = core.View{
-			TestID: "row-eq",
-			Style: core.Style{
-				Width: core.Pt(22), Height: core.Pt(14), FlexShrink: core.NoShrink,
-				Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyCenter, Gap: 1.5,
+	// 当前行：4 根均衡器柱（原型 eq，静态高度仿截图）；其余显示序号。
+	heights := []core.Points{6, 11, 8, 13}
+	eq := make([]core.Node, 0, 4)
+	for _, hh := range heights {
+		eq = append(eq, core.View{
+			Style: core.Style{Width: core.Pt(2.5), Height: core.Pt(hh), CornerRadius: 1, Background: core.RGB(cAccentHi)},
+		})
+	}
+	num := core.View{
+		Style: core.Style{Width: core.Pt(22), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+		Children: []core.Node{
+			core.Show{
+				When: curFlag,
+				Then: func(*core.Scope) core.Node {
+					return core.View{
+						TestID: "row-eq",
+						Style: core.Style{
+							Width: core.Pt(22), Height: core.Pt(14), FlexShrink: core.NoShrink,
+							Direction: core.Row, AlignItems: core.AlignEnd, JustifyContent: core.JustifyCenter, Gap: 1.5,
+						},
+						Children: eq,
+					}
+				},
+				Else: func(*core.Scope) core.Node {
+					return core.Text{
+						ContentFunc: func() string { return fmt.Sprintf("%02d", index()+1) },
+						Style: core.Style{
+							Width: core.Pt(22), FlexShrink: core.NoShrink, FontSize: 11, FontFamily: core.FontMonospace,
+							Color: colText3(), TextAlign: core.TextAlignCenter,
+						},
+					}
+				},
 			},
-			Children: eq,
-		}
-	} else {
-		num = core.Text{
-			Content: fmt.Sprintf("%02d", i+1),
-			Style: core.Style{
-				Width: core.Pt(22), FlexShrink: core.NoShrink, FontSize: 11, FontFamily: core.FontMonospace,
-				Color: colText3(), TextAlign: core.TextAlignCenter,
-			},
-		}
+		},
 	}
 
-	titleWeight := core.FontWeightSemibold
-	if cur {
-		titleWeight = core.FontWeightBold
-	}
-	rowFav := func() bool {
-		for _, r := range st.queue.Get() {
-			if r.ID == t.ID {
-				return r.Fav
-			}
-		}
-		return false
-	}
 	titleLine := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Text{
-				Content: fmt.Sprintf("%s - %s", t.Artist, t.Title),
-				Style: core.Style{
-					FontSize: 12, FontWeight: titleWeight, Color: core.RGB(cText1), LineHeight: 18,
-					FlexGrow: 1, MinWidth: core.Pt(0),
+				ContentFunc: func() string { t := item(); return fmt.Sprintf("%s - %s", t.Artist, t.Title) },
+				StyleFunc: func() core.Style {
+					weight := core.FontWeightSemibold
+					if curFlag() {
+						weight = core.FontWeightBold
+					}
+					return core.Style{
+						FontSize: 12, FontWeight: weight, Color: core.RGB(cText1), LineHeight: 18,
+						FlexGrow: 1, MinWidth: core.Pt(0),
+					}
 				},
 				MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			},
-			core.Show{When: rowFav, Then: func(*core.Scope) core.Node {
-				return core.Icon{TestID: "rowFavMark-" + t.ID, SVG: lucide.Heart(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), FlexShrink: core.NoShrink, Color: core.RGB(cAccentHi)}}
+			core.Show{When: func() bool { return item().Fav }, Then: func(*core.Scope) core.Node {
+				return core.Icon{TestID: "rowFavMark-" + id, SVG: lucide.Heart(), Style: core.Style{Width: core.Pt(11), Height: core.Pt(11), FlexShrink: core.NoShrink, Color: core.RGB(cAccentHi)}}
 			}},
 		},
 	}
@@ -1391,7 +1406,7 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 		Children: []core.Node{
 			titleLine,
 			core.Text{
-				Content: metaLine(t),
+				ContentFunc: func() string { return metaLine(item()) },
 				Style: core.Style{
 					FontSize: 10, Color: colText3(), LineHeight: 15,
 				},
@@ -1401,31 +1416,39 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 	}
 
 	// 格式徽标：外层固定 52 宽居中，内层贴字描边（无取色值时只留弱文本）。
-	fmtTextStyle := core.Style{FontSize: 10, FontFamily: core.FontMonospace, LetterSpacing: 0.4}
-	badgeStyle := core.Style{
-		Padding:      core.Edges{Top: 1, Right: 2, Bottom: 1, Left: 2},
-		CornerRadius: 4, BorderWidth: 1, BorderColor: core.Transparent,
+	badgeTextStyle := func() core.Style {
+		s := core.Style{FontSize: 10, FontFamily: core.FontMonospace, LetterSpacing: 0.4}
+		if c := item().BadgeColor; c != 0 {
+			s.Color = core.RGB(c)
+		} else {
+			s.Color = colText3()
+		}
+		return s
 	}
-	if t.BadgeColor != 0 {
-		fmtTextStyle.Color = core.RGB(t.BadgeColor)
-		badgeStyle.BorderColor = core.RGBA(t.BadgeColor, 0.33)
-	} else {
-		fmtTextStyle.Color = colText3()
+	badgeBoxStyle := func() core.Style {
+		s := core.Style{
+			Padding:      core.Edges{Top: 1, Right: 2, Bottom: 1, Left: 2},
+			CornerRadius: 4, BorderWidth: 1, BorderColor: core.Transparent,
+		}
+		if c := item().BadgeColor; c != 0 {
+			s.BorderColor = core.RGBA(c, 0.33)
+		}
+		return s
 	}
 	fm := core.View{
 		Style: core.Style{Width: core.Pt(52), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		Children: []core.Node{
 			core.View{
-				Style: badgeStyle,
+				StyleFunc: badgeBoxStyle,
 				Children: []core.Node{
-					core.Text{Content: t.Fmt, Style: fmtTextStyle, MaxLines: 1},
+					core.Text{ContentFunc: func() string { return item().Fmt }, StyleFunc: badgeTextStyle, MaxLines: 1},
 				},
 			},
 		},
 	}
 
 	dur := core.Text{
-		Content: fmtDur(t.Dur),
+		ContentFunc: func() string { return fmtDur(item().Dur) },
 		Style: core.Style{
 			Width: core.Pt(38), FlexShrink: core.NoShrink, FontSize: 11, FontFamily: core.FontMonospace,
 			Color: colText3(), TextAlign: core.TextAlignEnd,
@@ -1434,12 +1457,12 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 
 	// 操作列（时长之后）：音乐库=收藏，收藏/播放队列=删除。
 	act := base.Button{
-		TestID: "rowAct-" + t.ID,
+		TestID: "rowAct-" + id,
 		OnPress: func(core.PressEvent) {
 			if st.libView.GetUntracked() == "library" {
-				st.toggleFavID(t.ID)
+				st.toggleFavID(id)
 			} else {
-				st.removeID(t.ID)
+				st.removeID(id)
 			}
 		},
 		StyleFunc: func() core.Style {
@@ -1448,7 +1471,7 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
 				Hover: &core.Style{Background: core.RGB(cSurface2)},
 			}
-			if st.libView.Get() == "library" && rowFav() {
+			if st.libView.Get() == "library" && item().Fav {
 				s.Background = colAccentSoft()
 			}
 			return s
@@ -1462,7 +1485,7 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 			},
 			StyleFunc: func() core.Style {
 				c := colText3()
-				if st.libView.Get() == "library" && rowFav() {
+				if st.libView.Get() == "library" && item().Fav {
 					c = core.RGB(cAccentHi)
 				}
 				return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
@@ -1471,30 +1494,24 @@ func queueRow(t fakeTrack, i int, st *state) core.Node {
 	}
 
 	return core.View{
-		TestID: "row-" + t.ID,
-		// 选中行：1px accent 描边（原型 .row.sel = outline stroke-focus）。
-		StyleFunc: func() core.Style {
-			r := row
-			if st.selID.Get() == t.ID && !cur {
-				r.BorderWidth = 1
-				r.BorderColor = colFocus()
-			}
-			return r
-		},
+		TestID: "row-" + id,
+		// 选中行不再绘制描边（用户 2026-12-30：列表只保留播放行样式，不要选中态外观）；
+		// selID 仍记录单击目标供底部工具条移除/上移/下移使用（不可见）。
+		StyleFunc: rowStyle,
 		OnPress: func(e core.PressEvent) {
 			if st.ps == nil {
 				return
 			}
 			if e.Clicks == 1 {
-				st.selID.Set(t.ID) // 单击＝选中，不自动播（§4）
+				st.selID.Set(id) // 单击＝选中，不自动播（§4）
 				return
 			}
 			if e.Clicks < 2 {
 				return
 			}
-			if id, err := strconv.ParseInt(t.ID, 10, 64); err == nil {
-				_ = st.ps.PlayOrEnqueue(id)
-				st.selID.Set(t.ID)
+			if idNum, err := strconv.ParseInt(id, 10, 64); err == nil {
+				_ = st.ps.PlayOrEnqueue(idNum)
+				st.selID.Set(id)
 				st.syncFromPlayer()
 				publishNowPlaying(st.scope, st)
 			}

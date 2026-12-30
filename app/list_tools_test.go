@@ -72,7 +72,7 @@ func TestListSortSelectConfirm(t *testing.T) {
 		t.Fatalf("listSort 未持久化：%+v err=%v", saved, err)
 	}
 
-	// ── 选中：单击行 → selID + 描边 + −/↑/↓ 解禁（选非当前行，当前行是 eq 样式）──
+	// ── 选中：单击行 → selID + −/↑/↓ 解禁；不绘制选中描边（只保留播放行样式）──
 	rowID := ""
 	for _, f := range st.queue.Get() {
 		if !f.CurrentSong {
@@ -89,8 +89,8 @@ func TestListSortSelectConfirm(t *testing.T) {
 		t.Fatalf("单击未选中：%q", st.selID.GetUntracked())
 	}
 	rv := win.Find("id:row-" + rowID)
-	if rv.Style.BorderWidth <= 0 {
-		t.Fatalf("选中行应有描边，bw=%v", rv.Style.BorderWidth)
+	if rv.Style.BorderWidth != 0 {
+		t.Fatalf("选中行不应再有描边，bw=%v", rv.Style.BorderWidth)
 	}
 	for _, sel := range []string{"id:btnTbUp", "id:btnTbDown"} {
 		if win.Find(sel).Props.Disabled {
