@@ -55,6 +55,9 @@ var fakeModes = []fakeMode{
 	{"随机播放", lucide.Shuffle},
 }
 
+// modeShuffle 是「随机播放」在 fakeModes 中的下标（R04，随机钮 shuffle↔order 切换目标）。
+const modeShuffle = 3
+
 // fmtDur 把秒写成 m:ss。
 func fmtDur(sec int) string {
 	if sec < 0 {

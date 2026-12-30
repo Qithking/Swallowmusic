@@ -3,9 +3,14 @@ module swallowmusic
 go 1.27.5
 
 require (
+	github.com/DubbaThonyVibecodes/go-libopus v1.6.1
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
+	github.com/gen2brain/aac v0.2.1
 	github.com/gen2brain/malgo v0.11.28
+	github.com/jfreymuth/oggvorbis v1.0.6
 	github.com/mewkiz/flac v1.0.14
+	github.com/mycophonic/saprobe-alac v1.0.0-rc3
+	github.com/mycophonic/saprobe-mp3 v0.1.0
 	github.com/nsgo-dev/nsgo v0.7.0
 	golang.org/x/text v0.45.0
 	modernc.org/sqlite v1.64.0
@@ -13,7 +18,6 @@ require (
 
 require (
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
-	github.com/DubbaThonyVibecodes/go-libopus v1.6.1 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
@@ -22,12 +26,10 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gdamore/encoding v1.0.1 // indirect
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect
-	github.com/gen2brain/aac v0.2.1 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
-	github.com/jfreymuth/oggvorbis v1.0.6 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/makiuchi-d/gozxing v0.1.1 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -35,8 +37,6 @@ require (
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
 	github.com/mycophonic/primordium v0.15.1 // indirect
-	github.com/mycophonic/saprobe-alac v1.0.0-rc3 // indirect
-	github.com/mycophonic/saprobe-mp3 v0.1.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/segmentio/asm v1.2.1 // indirect

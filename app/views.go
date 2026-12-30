@@ -884,7 +884,9 @@ func nowInfo(st *state) core.Node {
 // nowCtrl 是播放控制行：随机 / 上一首 / 播放暂停 / 下一首 / 模式 + 音量。
 func nowCtrl(st *state) core.Node {
 	var volRef core.Ref
-	circleBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, size core.Points, iconSize core.Points, bordered bool, onPress func()) core.Node {
+	// active 可选：钮处于激活态时显示 accent 底 + accent-hi 图标（原型 .cbtn.on）。
+	circleBtn := func(testID string, svg *core.SVG, svgFunc func() *core.SVG, size core.Points, iconSize core.Points, bordered bool, onPress func(), active func() bool) core.Node {
+		isOn := func() bool { return active != nil && active() }
 		return base.Button{
 			TestID: testID,
 			OnPress: func(e core.PressEvent) {
@@ -892,30 +894,32 @@ func nowCtrl(st *state) core.Node {
 					onPress()
 				}
 			},
-			Style: core.Style{
-				Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 999,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				Hover:  &core.Style{Background: core.RGB(cSurface2)},
-				Active: &core.Style{Opacity: core.Alpha(0.88)},
-				BorderWidth: func() core.Points {
-					if bordered {
-						return 1
-					}
-					return 0
-				}(),
-				BorderColor: func() core.Color {
-					if bordered {
-						return core.RGB(cBorder)
-					}
-					return core.Transparent
-				}(),
+			StyleFunc: func() core.Style {
+				s := core.Style{
+					Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 999,
+					AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					Hover:  &core.Style{Background: core.RGB(cSurface2)},
+					Active: &core.Style{Opacity: core.Alpha(0.88)},
+				}
+				if bordered {
+					s.BorderWidth = 1
+					s.BorderColor = core.RGB(cBorder)
+				}
+				if isOn() {
+					s.Background = colAccentSoft()
+				}
+				return s
 			},
 			Children: []core.Node{
 				core.Icon{
 					SVG: svg, SVGFunc: svgFunc,
-					Style: func() core.Style {
-						return core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: colText2()}
-					}(),
+					StyleFunc: func() core.Style {
+						c := colText2()
+						if isOn() {
+							c = core.RGB(cAccentHi)
+						}
+						return core.Style{Width: core.Pt(iconSize), Height: core.Pt(iconSize), Color: c}
+					},
 				},
 			},
 		}
@@ -968,7 +972,7 @@ func nowCtrl(st *state) core.Node {
 		return fakeModes[m].Icon()
 	}, 30, 14, false, func() {
 		setMode(st, (st.mode.GetUntracked()+1)%len(fakeModes))
-	})
+	}, nil)
 
 	volFill := core.View{
 		TestID: "volFill",
@@ -988,10 +992,17 @@ func nowCtrl(st *state) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 2}},
 		Children: []core.Node{
-			circleBtn("btnShuffle", lucide.Shuffle(), nil, 30, 14, false, nil),
-			circleBtn("btnPrev", lucide.ChevronsLeft(), nil, 30, 14, true, func() { prevTrack(st) }),
+			circleBtn("btnShuffle", lucide.Shuffle(), nil, 30, 14, false, func() {
+				// 原型 main-v4.js：随机钮点击 = shuffle ↔ order 切换
+				if st.mode.GetUntracked() == modeShuffle {
+					setMode(st, 0)
+				} else {
+					setMode(st, modeShuffle)
+				}
+			}, func() bool { return st.mode.Get() == modeShuffle }),
+			circleBtn("btnPrev", lucide.ChevronsLeft(), nil, 30, 14, true, func() { prevTrack(st) }, nil),
 			playBtn,
-			circleBtn("btnNext", lucide.ChevronsRight(), nil, 30, 14, true, func() { nextTrack(st) }),
+			circleBtn("btnNext", lucide.ChevronsRight(), nil, 30, 14, true, func() { nextTrack(st) }, nil),
 			modeBtn,
 			core.View{
 				TestID: "ncVol",
