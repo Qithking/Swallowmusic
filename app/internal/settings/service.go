@@ -13,7 +13,7 @@ func New(db *storage.DB) *Service { return &Service{repo: storage.NewSettingsRep
 func Defaults() map[string]any {
 	return map[string]any{
 		"theme": "system", "colorPick": true, "spectrum": "on", "motion": true, "zebra": true,
-		"defaultMode": "order", "resumeOnStart": true, "closeBehavior": "hide", "sleepAction": "pause",
+		"defaultMode": "order", "autoPlay": false, "closeBehavior": "hide", "sleepAction": "pause",
 		"volume": 100, "buffer": 512, "gapless": true, "bitPerfect": true, "linuxStatusNotifier": true,
 	}
 }

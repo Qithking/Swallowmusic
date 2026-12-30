@@ -12,23 +12,15 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 )
 
-// mainView 是主窗（磁吸组合 frame0，03 #10/#16）：尺寸随组合变化——
-// 播放 420×196 基础，列表并入 +464 高（默认 420×660），歌词并入 +300 宽（720 宽）。
+// mainView 是主窗（磁吸组合 frame0，03 #10/#16）：尺寸与布局随组合与方位动态变化。
 func mainView(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		TestID: "main-root",
 		StyleFunc: func() core.Style {
-			g := st.dockGroups.Get()
-			w, h := core.Points(mainW), core.Points(soloNowH)
-			if inMainGroup(g, regionList) && st.listOpen.Get() {
-				h = mainH
-			}
-			if inMainGroup(g, regionLyric) {
-				w = dockedWideW
-			}
+			w, h, dir := st.mainLayoutSizeDir()
 			return core.Style{
 				Width: core.Pt(w), Height: core.Pt(h),
-				Direction:  core.Row, // 外层=播放/列表竖段 × 歌词右列
+				Direction:  dir,
 				Position:   core.Relative,
 				Background: core.RGB(cWinBg), BorderWidth: 1,
 				BorderColor: core.RGB(cBorder), CornerRadius: 14,
@@ -48,38 +40,13 @@ func mainView(cx *core.Scope, st *state) core.Node {
 		},
 		Children: []core.Node{
 			statusHooks(st),
-			// 左段（播放+列表 竖排，组合首位恒为播放区域 → 标题栏即统一标题栏）。
-			core.View{
-				TestID: "main-col",
-				Style: core.Style{
-					Width: core.Pt(mainW), FlexShrink: core.NoShrink,
-					Direction: core.Column, MinHeight: core.Pt(0),
-				},
-				Children: []core.Node{
-					titleBar(cx, st),
-					panelNow(st),
-					core.Show{When: func() bool {
-						return st.listOpen.Get() && inMainGroup(st.dockGroups.Get(), regionList)
-					}, Then: func(c *core.Scope) core.Node {
-						return core.View{
-							TestID:       "list-dock-seg",
-							Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Direction: core.Column, Position: core.Relative},
-							OnMouseEnter: func(core.MouseEvent) { st.seamListHover.Set(true) },
-							OnMouseLeave: func(core.MouseEvent) { st.seamListHover.Set(false) },
-							Children: []core.Node{
-								seamBar(st, regionList, "undock-list", false, st.seamListHover),
-								panelList(c, st),
-							},
-						}
-					}},
-				},
-			},
-			// 右列：歌词并入态（300px 侧列，加宽不加高，03 #16）。
-			core.Show{When: func() bool {
-				return inMainGroup(st.dockGroups.Get(), regionLyric)
-			}, Then: func(c *core.Scope) core.Node {
-				return lyricColumn(st)
-			}},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				w, h, dir := st.mainLayoutSizeDir()
+				return core.View{
+					Style:    core.Style{Width: core.Pt(w), Height: core.Pt(h), Direction: dir, FlexShrink: core.NoShrink},
+					Children: st.mainRegionChildren(cx),
+				}
+			}),
 			dropBanner(st),
 			dropOverlay(st.dropOver.Get),
 			clearConfirmDialog(cx, st),
@@ -87,19 +54,121 @@ func mainView(cx *core.Scope, st *state) core.Node {
 	}
 }
 
-// lyricColumn 是歌词并入主窗时的右列（自有标题栏隐藏 → 统一标题栏在左段，03 #10）。
-func lyricColumn(st *state) core.Node {
-	return core.View{
-		TestID: "lyric-column",
-		Style: core.Style{
-			Width: core.Pt(lyricW), FlexShrink: core.NoShrink, Height: core.Pct(100),
-			Direction: core.Column, Position: core.Relative,
+// mainLayoutSizeDir 计算主窗尺寸与主轴方向（与 mainRegionChildren 嵌套一致）。
+func (st *state) mainLayoutSizeDir() (core.Points, core.Points, core.FlexDirection) {
+	g := st.dockGroups.Get()
+	listIn := inMainGroup(g, regionList) && st.listOpen.Get()
+	lyricIn := inMainGroup(g, regionLyric)
+	w, h := core.Points(mainW), core.Points(soloNowH)
+	dir := core.Column
+	if listIn {
+		lw, lh := core.Points(mainW), core.Points(mainH-soloNowH)
+		w, h, dir = joinSize(w, h, lw, lh, st.edgeOf(regionList))
+	}
+	if lyricIn {
+		lw, lh := core.Points(lyricW), core.Points(lyricH)
+		w, h, dir = joinSize(w, h, lw, lh, st.edgeOf(regionLyric))
+	}
+	return w, h, dir
+}
+
+// joinSize 计算 joinEdge 后的外轮廓尺寸与方向。
+func joinSize(aw, ah, bw, bh core.Points, edge string) (core.Points, core.Points, core.FlexDirection) {
+	if edge == "left" || edge == "right" {
+		return aw + bw, max(ah, bh), core.Row
+	}
+	return max(aw, bw), ah + bh, core.Column
+}
+
+// dockNode 带自然尺寸的磁吸段/组合，便于 joinDockSeg 精确计算容器尺寸。
+type dockNode struct {
+	node core.Node
+	w, h core.Points
+}
+
+// dockSegStyle 段样式：Row 容器内固定宽（高拉伸），Column 容器内固定高（宽拉伸）。
+func dockSegStyle(dir core.FlexDirection, w, h core.Points) core.Style {
+	s := core.Style{FlexShrink: core.NoShrink, Direction: core.Column, MinHeight: core.Pt(0), Position: core.Relative}
+	if dir == core.Row {
+		s.Width = core.Pt(w)
+	} else {
+		s.Height = core.Pt(h)
+	}
+	return s
+}
+
+// joinDockSeg 把 b 按 edge 贴到 a：right=Row[a,b] left=Row[b,a] bottom=Column[a,b] top=Column[b,a]。
+func joinDockSeg(a, b dockNode, edge string) dockNode {
+	w, h, dir := joinSize(a.w, a.h, b.w, b.h, edge)
+	first, second := a.node, b.node
+	if edge == "left" || edge == "top" {
+		first, second = b.node, a.node
+	}
+	st := core.Style{Direction: dir, FlexShrink: core.NoShrink, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+	if dir == core.Row {
+		st.Height = core.Pt(h)
+	} else {
+		st.Width = core.Pt(w)
+	}
+	return dockNode{node: core.View{Style: st, Children: []core.Node{first, second}}, w: w, h: h}
+}
+
+// mainRegionChildren 构建主窗内容：播放段 + 列表段 + 歌词段，按方位嵌套。
+func (st *state) mainRegionChildren(cx *core.Scope) []core.Node {
+	g := st.dockGroups.Get()
+	listIn := inMainGroup(g, regionList) && st.listOpen.Get()
+	lyricIn := inMainGroup(g, regionLyric)
+
+	playSeg := dockNode{
+		node: core.View{
+			TestID:   "main-col",
+			Style:    dockSegStyle(core.Column, mainW, soloNowH),
+			Children: []core.Node{titleBar(cx, st), panelNow(st)},
 		},
+		w: core.Points(mainW), h: core.Points(soloNowH),
+	}
+	base := playSeg
+	if listIn {
+		lEdge := st.edgeOf(regionList)
+		listH := core.Points(mainH - soloNowH)
+		listStyle := dockSegStyle(core.Column, mainW, listH)
+		listStyle.ZIndex = 30 // 高于兄弟播放段，保证跨缝分离钮不被后绘制段盖住
+		listSeg := core.View{
+			TestID:       "list-dock-seg",
+			Style:        listStyle,
+			OnMouseEnter: func(core.MouseEvent) { st.seamListHover.Set(true) },
+			OnMouseLeave: func(core.MouseEvent) { st.seamListHover.Set(false) },
+			Children: []core.Node{
+				seamBar(st, regionList, "undock-list", oppositeEdge(lEdge), st.seamListHover),
+				panelList(cx, st),
+			},
+		}
+		base = joinDockSeg(playSeg, dockNode{node: listSeg, w: core.Points(mainW), h: listH}, lEdge)
+	}
+	if !lyricIn {
+		return []core.Node{base.node}
+	}
+	yEdge := st.edgeOf(regionLyric)
+	lyricSeg := dockNode{node: lyricColumn(st, yEdge), w: core.Points(lyricW), h: core.Points(lyricH)}
+	return []core.Node{joinDockSeg(base, lyricSeg, yEdge).node}
+}
+
+// lyricColumn 歌词段（并入主窗或融入列表窗）：按所在容器方向定宽/高，分离钮在朝向宿主的缝上。
+func lyricColumn(st *state, edge string) core.Node {
+	dir := core.Column
+	if edge == "left" || edge == "right" {
+		dir = core.Row
+	}
+	seamSide := oppositeEdge(edge)
+	s := dockSegStyle(dir, lyricW, lyricH)
+	s.ZIndex = 30 // 高于相邻兄弟段，歌词在左/上时分离钮伸出部分不被遮挡
+	return core.View{
+		TestID:       "lyric-column",
+		Style:        s,
 		OnMouseEnter: func(core.MouseEvent) { st.seamLyricHover.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { st.seamLyricHover.Set(false) },
 		Children: []core.Node{
-			// 合并缝（含「分离」钮，03 #10；原型为缝上 hover 出钮）。
-			seamBar(st, regionLyric, "undock-lyric-seam", true, st.seamLyricHover),
+			seamBar(st, regionLyric, "undock-lyric-seam", seamSide, st.seamLyricHover),
 			core.View{
 				TestID: "panelLyric",
 				Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Direction: core.Column, Background: core.RGB(cLqBg)},
@@ -114,72 +183,97 @@ func lyricColumn(st *state) core.Node {
 }
 
 // listView 是列表区域独立窗（分离态，03 #10）：自带标题栏 + panelList。
-// 并排态（list+lyric 同组且未并入主窗，#19）：加宽到 720，右侧融进歌词列，
-// 歌词独立窗隐藏。
+// 并排态（list+lyric 同组且未并入主窗）：按 lyric.edge 动态组合（上下左右皆可）。
 func listView(cx *core.Scope, st *state) core.Node {
+	dirOf := func() core.FlexDirection {
+		g := st.dockGroups.Get()
+		if inLyricListGroup(g) && !inMainGroup(g, regionLyric) {
+			if e := st.edgeOf(regionLyric); e == "left" || e == "right" {
+				return core.Row
+			}
+		}
+		return core.Column
+	}
 	return core.View{
 		TestID: "list-root",
 		StyleFunc: func() core.Style {
-			w := core.Points(mainW)
-			if inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric) {
-				w = dockedWideW
-			}
+			sz := st.listSize.Get()
 			return core.Style{
-				Width: core.Pt(w), Height: core.Pt(soloListH),
-				Direction: core.Row, Position: core.Relative,
+				Width: core.Pt(sz.X), Height: core.Pt(sz.Y),
+				Direction: dirOf(), Position: core.Relative,
 				Background: core.RGB(cWinBg), BorderWidth: 1,
 				BorderColor: core.RGB(cBorder), CornerRadius: 14, Overflow: core.Hidden,
 			}
 		},
+		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			sz := st.listSize.Get()
+			return core.View{
+				Style:    core.Style{Width: core.Pt(sz.X), Height: core.Pt(sz.Y), Direction: dirOf(), FlexShrink: core.NoShrink},
+				Children: st.listRegionChildren(cx),
+			}
+		})},
+	}
+}
+
+// listRegionChildren 列表窗内容：列表段 + 并排歌词段（按方位嵌套）。
+func (st *state) listRegionChildren(cx *core.Scope) []core.Node {
+	listSeg := core.View{
+		TestID: "list-col",
+		Style: core.Style{
+			FlexGrow: 1, MinWidth: core.Pt(0),
+			Direction: core.Column, MinHeight: core.Pt(0),
+		},
 		Children: []core.Node{
 			core.View{
-				TestID: "list-col",
-				Style: core.Style{
-					Width: core.Pt(mainW), FlexShrink: core.NoShrink,
-					Direction: core.Column, MinHeight: core.Pt(0),
-				},
+				TestID:  "barList",
+				Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
+				Style: bottomDivider(core.Style{
+					Height: core.Pt(34), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7,
+					Padding: core.Edges{Left: 10, Right: 10}, Background: core.RGB(cPanel),
+				}, colHairline()),
 				Children: []core.Node{
-					core.View{
-						TestID:  "barList",
-						Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
-						Style: bottomDivider(core.Style{
-							Height: core.Pt(34), FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7,
-							Padding: core.Edges{Left: 10, Right: 10}, Background: core.RGB(cPanel),
-						}, colHairline()),
-						Children: []core.Node{
-							core.Icon{TestID: "listLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}}, // 品牌燕形
-							core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
-							core.View{Style: core.Style{FlexGrow: 1}},
-							base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
-								StyleFunc: func() core.Style {
-									s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
-									if dockedState(st.dockGroups.Get(), regionList) {
-										s.Background = colAccentSoft()
-									}
-									return s
-								},
-								Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
-									c := core.RGB(cIcon)
-									if dockedState(st.dockGroups.Get(), regionList) {
-										c = core.RGB(cAccentHi)
-									}
-									return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
-								}}}},
-							base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
-								Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
-								Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
+					core.Icon{TestID: "listLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}},
+					core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
+					core.View{Style: core.Style{FlexGrow: 1}},
+					base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
+						StyleFunc: func() core.Style {
+							s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
+							if dockedState(st.dockGroups.Get(), regionList) {
+								s.Background = colAccentSoft()
+							}
+							return s
 						},
-					},
-					panelList(cx, st),
+						Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
+							c := core.RGB(cIcon)
+							if dockedState(st.dockGroups.Get(), regionList) {
+								c = core.RGB(cAccentHi)
+							}
+							return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+						}}}},
+					base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
+						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
+						Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
 				},
 			},
-			core.Show{When: func() bool {
-				return inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric)
-			}, Then: func(c *core.Scope) core.Node {
-				return lyricColumn(st)
-			}},
+			panelList(cx, st),
 		},
 	}
+	if inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric) {
+		yEdge := st.edgeOf(regionLyric)
+		dir := core.Column
+		if yEdge == "left" || yEdge == "right" {
+			dir = core.Row
+		}
+		var first, second core.Node = listSeg, lyricColumn(st, yEdge)
+		if yEdge == "left" || yEdge == "top" {
+			first, second = second, first
+		}
+		return []core.Node{core.View{
+			Style:    core.Style{Direction: dir, Width: core.Pct(100), Height: core.Pct(100)},
+			Children: []core.Node{first, second},
+		}}
+	}
+	return []core.Node{listSeg}
 }
 
 // msgNotify 是工具条动作的窗内轻提示（复用 V2 提示条样式；st.msg 4s 自清）。
@@ -1529,26 +1623,28 @@ func filepathExt(p string) string {
 func TestIDOr(s string) string { return s }
 
 // seamBar 是磁吸缝上的「分离」钮（03 #10，对齐原型 .seam）：绝对定位跨缝居中，
-// 胶囊形（高 20·圆角 99·左带 8×1 发丝线），hover 组合外框才淡入（原型 .frame:hover .seam）。
-// side=true 为左右磁吸态（歌词在右列）：分离钮移到左边缘中点且竖排（用户 12-29 指示）。
-func seamBar(st *state, region, testID string, side bool, hover *core.Signal[bool]) core.Node {
+// hover 外框才淡入。seamEdge=缝所在边：top/bottom 横排跨横缝，left/right 竖排跨竖缝。
+func seamBar(st *state, region, testID, seamEdge string, hover *core.Signal[bool]) core.Node {
+	side := seamEdge == "left" || seamEdge == "right"
 	return core.View{
 		TestID: testID + "-seam",
 		StyleFunc: func() core.Style {
 			p := core.Style{Position: core.Absolute, ZIndex: 22, Opacity: core.Alpha(0),
+				JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter,
 				Transition: core.Transition{Duration: 150 * time.Millisecond, Properties: core.TransitionOpacity | core.TransitionTransform}}
-			if side {
+			switch seamEdge {
+			case "left":
 				p.Top, p.Bottom, p.Left = core.Pt(0), core.Pt(0), core.Pt(-9)
-				p.Width = core.Pt(18)
-				p.Direction = core.Column
-				p.JustifyContent = core.JustifyCenter
-				p.AlignItems = core.AlignCenter
-			} else {
+				p.Width, p.Direction = core.Pt(18), core.Column
+			case "right":
+				p.Top, p.Bottom, p.Right = core.Pt(0), core.Pt(0), core.Pt(-9)
+				p.Width, p.Direction = core.Pt(18), core.Column
+			case "bottom":
+				p.Bottom, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
+				p.Height, p.Direction = core.Pt(18), core.Row
+			default:
 				p.Top, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
-				p.Height = core.Pt(18)
-				p.Direction = core.Row
-				p.JustifyContent = core.JustifyCenter
-				p.AlignItems = core.AlignCenter
+				p.Height, p.Direction = core.Pt(18), core.Row
 			}
 			if hover.Get() {
 				p.Opacity = core.Alpha(1)

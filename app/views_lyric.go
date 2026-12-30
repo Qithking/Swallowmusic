@@ -38,15 +38,18 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 
 	return core.View{
 		TestID: "lyric-root",
-		Style: core.Style{
-			Width:        core.Pt(lyricW),
-			Height:       core.Pt(lyricH),
-			Direction:    core.Column,
-			Background:   core.RGB(cLqBg),
-			BorderWidth:  1,
-			BorderColor:  core.RGB(cBorder),
-			CornerRadius: 14,
-			Overflow:     core.Hidden,
+		StyleFunc: func() core.Style {
+			sz := st.lyricSize.Get()
+			return core.Style{
+				Width:        core.Pt(sz.X),
+				Height:       core.Pt(sz.Y),
+				Direction:    core.Column,
+				Background:   core.RGB(cLqBg),
+				BorderWidth:  1,
+				BorderColor:  core.RGB(cBorder),
+				CornerRadius: 14,
+				Overflow:     core.Hidden,
+			}
 		},
 		Children: []core.Node{
 			// 标题栏：歌词名/作者 + 跟随态 + 圆点指示 + 关闭；整条可拖窗。

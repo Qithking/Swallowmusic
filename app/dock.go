@@ -216,7 +216,18 @@ func (st *state) snapRelease(key string) bool {
 	if inMainGroup(ng, regionLyric) || inLyricListGroup(ng) {
 		st.lyricOpen.Set(true)
 	}
+	switch {
+	case hit.Host == regionNow && len(members) > 1:
+		// 并排组整组吸主窗：list 贴主窗命中上下边，lyric 保持组内相对方位
+		st.setEdge(regionList, hit.Edge)
+	case hit.Host == regionLyric:
+		// 列表拖近歌词窗：hit.Edge 为列表相对歌词的边，歌词相对列表取其反边
+		st.setEdge(regionLyric, oppositeEdge(hit.Edge))
+	default:
+		st.setEdge(hit.Region, hit.Edge)
+	}
 	st.setGroups(ng)
+	st.applyDock()
 	switch hit.Host {
 	case regionList, regionLyric:
 		st.notify("已磁吸：列表与歌词 并排（左列表右歌词，03 #10）")
@@ -258,13 +269,13 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 	}
 	switch region {
 	case regionList:
-		// 先判主窗吸附
+		// 主窗只接受上下磁吸
 		snap, hit := computeSnap(st.currentFrame("list"), st.currentFrame("main"), mainW, soloListH)
-		if hit {
+		if hit && (snap.Edge == "top" || snap.Edge == "bottom") {
 			snap.Region, snap.Host = region, regionNow
 			return snap, true
 		}
-		// 列表独立 + 歌词独立 → 拖近歌词窗成并排组（对称路径；与歌词窗显隐无关）
+		// 列表独立 + 歌词独立 → 拖近歌词窗成并排组（列表窗接受 4 方向）
 		if !paired && !inMainGroup(g, regionLyric) && st.lyric != nil {
 			snap, hit := computeSnap(st.currentFrame("list"), st.currentFrame("lyric"), mainW, soloListH)
 			if hit {
@@ -275,14 +286,15 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 		return snapTarget{}, false
 	case regionLyric:
 		if paired {
-			// 并排组：拖任一侧靠近主窗 → 整组并入
+			// 并排组整组吸主窗：只接受上下
 			snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("main"), lyricW, lyricH)
-			if hit {
+			if hit && (snap.Edge == "top" || snap.Edge == "bottom") {
 				snap.Region, snap.Host = region, regionNow
 				return snap, true
 			}
 		}
 		if inMainGroup(g, regionList) {
+			// 列表已在主窗：歌词吸主窗，保持原方向（4 方向皆可）
 			snap, hit := computeSnap(st.currentFrame("lyric"), st.currentFrame("main"), lyricW, lyricH)
 			if hit {
 				snap.Region, snap.Host = region, regionNow
@@ -307,12 +319,14 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 func (st *state) snapAtMainRelease() (snapTarget, bool) {
 	g := st.dockGroups.GetUntracked()
 	mainF := st.currentFrame("main")
+	// 主窗只接受上下磁吸：独立列表（或并排组）贴主窗上/下
 	if !inMainGroup(g, regionList) && st.list != nil && st.listOpen.GetUntracked() {
-		if snap, hit := computeSnap(st.currentFrame("list"), mainF, mainW, soloListH); hit {
+		if snap, hit := computeSnap(st.currentFrame("list"), mainF, mainW, soloListH); hit && (snap.Edge == "top" || snap.Edge == "bottom") {
 			snap.Region, snap.Host = regionList, regionNow
 			return snap, true
 		}
 	}
+	// 列表已在主窗：歌词贴主窗任意方向（保持原方向）
 	if inMainGroup(g, regionList) && !inMainGroup(g, regionLyric) && st.lyric != nil && st.lyricOpen.GetUntracked() {
 		if snap, hit := computeSnap(st.currentFrame("lyric"), mainF, lyricW, lyricH); hit {
 			snap.Region, snap.Host = regionLyric, regionNow
@@ -366,18 +380,27 @@ func (st *state) dockWatchTick() {
 		if st.frames == nil {
 			st.frames = map[string]desktop.WindowFrame{}
 		}
+		held := core.MouseButtonHeld(w.Scope(), core.MouseButtonLeft)
+		sizeChanged := had && (prev.Width != cur.Width || prev.Height != cur.Height)
 		f := st.frames[key]
 		f.X, f.Y, f.Move = cur.X, cur.Y, false
-		if f.Width == 0 && cur.Width != 0 {
+		// 按住拖边缩放时实时回写尺寸；非按住（应用 markAppMove 后平台回报滞后）不覆盖新尺寸
+		if cur.Width != 0 && cur.Height != 0 && (f.Width == 0 || (held && sizeChanged)) {
 			f.Width, f.Height = cur.Width, cur.Height
+			if held {
+				if key == "list" && st.listSize != nil {
+					st.listSize.Set(core.Point{X: cur.Width, Y: cur.Height})
+				} else if key == "lyric" && st.lyricSize != nil {
+					st.lyricSize.Set(core.Point{X: cur.Width, Y: cur.Height})
+				}
+			}
 		}
 		st.frames[key] = f
 
-		held := core.MouseButtonHeld(w.Scope(), core.MouseButtonLeft)
 		if held {
 			st.watching[key+".held"] = true
-			if had && (prev.X != cur.X || prev.Y != cur.Y) {
-				st.watching[key+".moving"] = true
+			if had && (prev.X != cur.X || prev.Y != cur.Y) && !sizeChanged {
+				st.watching[key+".moving"] = true // 仅位置移动视为拖拽，拖边缩放松手不触发磁吸
 			}
 			continue
 		}
@@ -436,6 +459,88 @@ func (st *state) windowOf(key string) *desktop.Window {
 // defaultGroups 定稿默认：播放+列表磁吸，歌词独立窗（DESIGN §0.8）。
 func defaultGroups() [][]string {
 	return [][]string{{regionNow, regionList}, {regionLyric}}
+}
+
+// defaultEdges 默认方位：列表贴播放区下方、歌词贴右侧（03 #16 口径）。
+func defaultEdges() map[string]string {
+	return map[string]string{regionList: "bottom", regionLyric: "right"}
+}
+
+// edgeAllowed 区域允许的贴附方位：list 贴主窗只允许上下，lyric 允许四方向。
+func edgeAllowed(region, edge string) bool {
+	if !validEdge(edge) {
+		return false
+	}
+	if region == regionList {
+		return edge == "top" || edge == "bottom"
+	}
+	return true
+}
+
+// edgeOf 区域当前方位（非法/缺省回落默认；用 Get 建立响应式依赖以驱动布局刷新）。
+func (st *state) edgeOf(region string) string {
+	if e, ok := st.dockEdges.Get()[region]; ok && edgeAllowed(region, e) {
+		return e
+	}
+	if region == regionList {
+		return "bottom"
+	}
+	return "right"
+}
+
+func validEdge(e string) bool {
+	switch e {
+	case "top", "bottom", "left", "right":
+		return true
+	}
+	return false
+}
+
+func oppositeEdge(edge string) string {
+	switch edge {
+	case "top":
+		return "bottom"
+	case "bottom":
+		return "top"
+	case "left":
+		return "right"
+	case "right":
+		return "left"
+	}
+	return "top"
+}
+
+// setEdge 记录区域方位并持久化；方位变化时按新方位重算窗口尺寸。
+func (st *state) setEdge(region, edge string) {
+	if !edgeAllowed(region, edge) {
+		return
+	}
+	m := st.dockEdges.GetUntracked()
+	if m[region] == edge {
+		return
+	}
+	next := make(map[string]string, len(m)+1)
+	for k, v := range m {
+		next[k] = v
+	}
+	next[region] = edge
+	st.dockEdges.Set(next)
+	if region == regionLyric && st.listSize != nil {
+		g := st.dockGroups.GetUntracked()
+		if inLyricListGroup(g) && !inMainGroup(g, regionLyric) {
+			st.listSize.Set(defaultListSizeFor(g, edge))
+		}
+	}
+	st.saveDock()
+	st.applyDock()
+}
+
+func defaultListSizeFor(g [][]string, yEdge string) core.Point {
+	if inLyricListGroup(g) && !inMainGroup(g, regionLyric) {
+		w, h, _ := joinSize(core.Points(mainW), core.Points(soloListH), core.Points(lyricW), core.Points(lyricH), yEdge)
+		return core.Point{X: w, Y: h}
+	}
+	return core.Point{X: core.Points(mainW), Y: core.Points(soloListH)}
 }
 
 // normGroups 归一：去重/去非法；含 now 的组=主窗组合（成员按 list→lyric 稳定序）恒置首位。
@@ -534,25 +639,36 @@ func inMainGroup(groups [][]string, region string) bool {
 	return false
 }
 
-// loadDock 启动恢复组合（ui_state.dockGroups，非法回落默认）。
+// loadDock 启动恢复组合与方位（ui_state.dockGroups/dockEdges，非法回落默认）。
 func (st *state) loadDock() {
 	st.dockGroups.Set(defaultGroups())
+	st.dockEdges.Set(defaultEdges())
 	if db == nil {
 		return
 	}
 	var gs [][]string
-	if err := storage.NewUiStateRepo(db).GetInto("dockGroups", &gs); err != nil || len(gs) == 0 {
-		return
+	if err := storage.NewUiStateRepo(db).GetInto("dockGroups", &gs); err == nil && len(gs) > 0 {
+		st.dockGroups.Set(normGroups(gs))
 	}
-	st.dockGroups.Set(normGroups(gs))
+	var es map[string]string
+	if err := storage.NewUiStateRepo(db).GetInto("dockEdges", &es); err == nil {
+		next := defaultEdges()
+		for _, k := range []string{regionList, regionLyric} {
+			if v, ok := es[k]; ok && edgeAllowed(k, v) {
+				next[k] = v
+			}
+		}
+		st.dockEdges.Set(next)
+	}
 }
 
-// saveDock 组合落库（R02 磁吸布局持久化）。
+// saveDock 组合与方位落库（R02 磁吸布局持久化）。
 func (st *state) saveDock() {
 	if db == nil {
 		return
 	}
 	_ = storage.NewUiStateRepo(db).Set("dockGroups", st.dockGroups.GetUntracked())
+	_ = storage.NewUiStateRepo(db).Set("dockEdges", st.dockEdges.GetUntracked())
 }
 
 // setGroups 更新组合 + 持久化 + 重排窗口（区域动作唯一入口）。
@@ -569,18 +685,14 @@ func (st *state) setGroups(groups [][]string) {
 		return
 	}
 	st.dockGroups.Set(next)
+	if st.listSize != nil {
+		st.listSize.Set(defaultListSizeFor(next, st.edgeOf(regionLyric)))
+	}
 	st.saveDock()
 	st.applyDock()
 }
 
-// applyDock 按当前组合调整三窗尺寸/显隐（用户规则 2026-12-29 #19 + 窗口独立口径）：
-// · 全独立：主窗 420×196；列表窗 420 宽（位置保持用户所放）；歌词窗位置保持用户所放；
-// · 并排（list+lyric 同组未并入主窗）：主窗 420×196；列表窗加宽 720 含歌词右列（位置不变）；
-//
-//	歌词独立窗隐藏；
-//
-// · 默认（播放+列表）：主窗 420×660；列表窗隐藏；歌词窗位置保持用户所放；
-// · 全合并：主窗 720×660；两独立窗隐藏。
+// applyDock 按当前组合与方位调整三窗尺寸/显隐（尺寸随 dockEdges 动态计算）。
 // 任何磁吸/分离只改尺寸与显隐，不主动挪动窗口位置（避免跳来跳去）。
 func (st *state) applyDock() {
 	g := st.dockGroups.GetUntracked()
@@ -588,41 +700,47 @@ func (st *state) applyDock() {
 	listInNow := inMainGroup(g, regionList)
 	paired := inLyricListGroup(g) && !lyricInNow
 
-	// 主窗：只改尺寸，位置保持现帧。
+	// 主窗：只改尺寸，位置保持现帧（与 views 的 mainLayoutSizeDir 一致）。
 	if st.main != nil {
 		f := st.currentFrame("main")
-		w, h := core.Points(mainW), core.Points(soloNowH)
-		if listInNow && st.listOpen.GetUntracked() {
-			h = mainH
-		}
-		if lyricInNow {
-			w = dockedWideW
-		}
+		w, h, _ := st.mainLayoutSizeDir()
 		st.markAppMove("main", desktop.WindowFrame{X: f.X, Y: f.Y, Width: w, Height: h})
 	}
 
-	// 列表窗：并入主窗或 F2 收起 → 隐藏；否则只改尺寸（并排加宽 720），位置保持现帧。
+	// 列表窗：并入主窗或 F2 收起 → 隐藏；否则只改尺寸（并排按方位加宽/加高），位置保持现帧。
 	if st.list != nil {
 		if listInNow || !st.listOpen.GetUntracked() {
 			st.list.Hide()
 		} else {
 			f := st.currentFrame("list")
-			lw := core.Points(mainW)
-			if paired {
-				lw = dockedWideW
+			lw, lh := f.Width, f.Height
+			if st.listSize != nil {
+				if sz := st.listSize.GetUntracked(); sz.X > 0 && sz.Y > 0 {
+					lw, lh = sz.X, sz.Y
+				}
 			}
-			st.markAppMove("list", desktop.WindowFrame{
-				X: f.X, Y: f.Y, Width: lw, Height: core.Points(soloListH),
-			})
+			if lw <= 0 {
+				lw = core.Points(mainW)
+			}
+			if lh <= 0 {
+				lh = core.Points(soloListH)
+			}
+			st.markAppMove("list", desktop.WindowFrame{X: f.X, Y: f.Y, Width: lw, Height: lh})
 			st.list.Show()
 		}
 	}
 
-	// 歌词窗：并入主窗 / 并排融入列表窗 / 关闭 → 隐藏；否则仅显示，位置保持用户所放。
+	// 歌词窗：并入主窗 / 并排融入列表窗 / 关闭 → 隐藏；否则仅显示，尺寸跟随 lyricSize，位置保持用户所放。
 	if st.lyric != nil {
 		if lyricInNow || paired || !st.lyricOpen.GetUntracked() {
 			st.lyric.Hide()
 		} else {
+			f := st.currentFrame("lyric")
+			if st.lyricSize != nil {
+				if sz := st.lyricSize.GetUntracked(); sz.X > 0 && sz.Y > 0 && (f.Width != sz.X || f.Height != sz.Y) {
+					st.markAppMove("lyric", desktop.WindowFrame{X: f.X, Y: f.Y, Width: sz.X, Height: sz.Y})
+				}
+			}
 			st.lyric.Show()
 		}
 	}

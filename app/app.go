@@ -113,6 +113,9 @@ type state struct {
 	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
 	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
 	dockGroups    *core.Signal[[][]string]        // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
+	dockEdges     *core.Signal[map[string]string] // 区域贴附方位（list/lyric → top/bottom/left/right，ui_state 持久化）
+	listSize      *core.Signal[core.Point]        // 列表窗当前宽高（组合切换重置规范值，手动拖边缩放保留）
+	lyricSize     *core.Signal[core.Point]        // 歌词窗当前宽高（独立窗手动拖边缩放跟随）
 	frames        map[string]desktop.WindowFrame  // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
 	watching      map[string]bool                 // 窗口拖拽跟踪态（左键按住 held / 按住期间已位移 moving）
 	lastSeen      map[string]desktop.WindowFrame  // 观察上一拍几何
@@ -182,6 +185,8 @@ func App(app *core.Scope, st *state) {
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
 	st.listOpen = core.NewSignal(app, true)
+	st.listSize = core.NewSignal(app, core.Point{X: mainW, Y: soloListH})
+	st.lyricSize = core.NewSignal(app, core.Point{X: lyricW, Y: lyricH})
 	st.seamListHover = core.NewSignal(app, false)
 	st.seamLyricHover = core.NewSignal(app, false)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
@@ -211,6 +216,17 @@ func App(app *core.Scope, st *state) {
 				if a[i][j] != b[i][j] {
 					return false
 				}
+			}
+		}
+		return true
+	})
+	st.dockEdges = core.NewSignalFunc(app, defaultEdges(), func(a, b map[string]string) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for k, v := range a {
+			if b[k] != v {
+				return false
 			}
 		}
 		return true
@@ -248,8 +264,8 @@ func App(app *core.Scope, st *state) {
 		}
 		if st.ps.Len() == 0 {
 			st.seedDemo() // 空库：载入演示队列（对齐定稿 R02）
-		} else if st.setSvc.Bool("resumeOnStart", true) {
-			_ = st.ps.Play() // R19 启动续播
+		} else if st.setSvc.Bool("autoPlay", false) {
+			_ = st.ps.Play() // R19 启动自动播放（续播上次位置）
 		}
 		if dm := st.setSvc.String("defaultMode", "order"); dm != "order" && st.ps.Mode() == player.Order {
 			_ = st.ps.SetMode(player.Mode(dm)) // R04 默认模式（无历史时）
@@ -322,16 +338,10 @@ func App(app *core.Scope, st *state) {
 		return desktop.WindowFrame{X: core.Points(x), Y: core.Points(y), Move: true, Width: w, Height: h}
 	}
 
-	// 磁吸组合恢复（03 #10）：主窗初始尺寸按 dockGroups 计算。
+	// 磁吸组合恢复（03 #10）：主窗初始尺寸按 dockGroups 与方位计算。
 	st.loadDock()
 	dk := st.dockGroups.GetUntracked()
-	initW, initH := core.Points(mainW), core.Points(mainH)
-	if !inMainGroup(dk, regionList) {
-		initH = soloNowH
-	}
-	if inMainGroup(dk, regionLyric) {
-		initW = dockedWideW
-	}
+	initW, initH, _ := st.mainLayoutSizeDir()
 
 	// V1+V2：无边框主窗 420×660，整窗接系统文件拖入。
 	st.main = desktop.OpenWindow(app, desktop.WindowOptions{
@@ -367,7 +377,7 @@ func App(app *core.Scope, st *state) {
 		Hidden:      lyricWinHidden,
 		Transparent: true,
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
-		Constraints: desktop.WindowConstraints{NoResize: true},
+		Constraints: desktop.WindowConstraints{MinWidth: 240, MinHeight: 240},
 	}, func(cx *core.Scope) core.Node { return lyricView(cx, st) })
 	st.applyFrame("lyric", frame(lyricX, mainY, lyricW, lyricH))
 	if st.lyric != nil {
@@ -387,7 +397,7 @@ func App(app *core.Scope, st *state) {
 		Hidden:      listHidden,
 		Transparent: true,
 		TitleBar:    desktop.TitleBarHidden, TitleBarHeight: 34,
-		Constraints: desktop.WindowConstraints{NoResize: true},
+		Constraints: desktop.WindowConstraints{MinWidth: 360, MinHeight: 320},
 	}, func(cx *core.Scope) core.Node { return listView(cx, st) })
 	st.applyFrame("list", frame(mainX, mainY+float64(mainH)+16, mainW, soloListH))
 	if st.list != nil {
@@ -906,7 +916,7 @@ func modeName(i int) string {
 	}
 }
 
-// seedDemo 空库时把演示队列写入 storage 并入队播放（对齐定稿 R02）。
+// seedDemo 空库时把演示队列写入 storage 并入队（对齐定稿 R02）。
 func (st *state) seedDemo() {
 	if st.ps == nil || db == nil {
 		return
@@ -924,7 +934,6 @@ func (st *state) seedDemo() {
 		return
 	}
 	_ = st.ps.SetQueue(idsByPaths(tr, ts))
-	_ = st.ps.Play()
 }
 
 // idsByPaths 按 path 从库取回 id（保持入参顺序）。
@@ -1000,8 +1009,8 @@ func (st *state) syncFromPlayer() {
 		st.total.Set(time.Duration(t.DurationMS) * time.Millisecond)
 		if t.ID != st.lyricTrackID {
 			st.lyricTrackID = t.ID
-		lines, _ := library.ReadLyric(t.Path)
-		st.lyricLines.Set(lines)
+			lines, _ := library.ReadLyric(t.Path)
+			st.lyricLines.Set(lines)
 			st.coverData = library.CoverBytes(t.Path)
 			if t.ID != st.streamTrackID {
 				st.startStream(t) // 真实文件则起流出流（4-D.3）；Gapless 无缝切轨时流已在新曲，不重建

@@ -3,6 +3,10 @@ ruleType: Always
 description: SwallowMusic 项目 Git 提交规则与编码规范，约束 AI 助手的代码提交行为和编码流程
 globs:
 ---
+
+# 首要规则
+1. 以项目根目录下AGENTS.md文档内容为准，不在文档中的再参考下面的内容
+
 # Git 提交规则
 
 1. 提交代码除用户明确可以自动提交外，其它情况不允许自动提交代码，必须由用户决策

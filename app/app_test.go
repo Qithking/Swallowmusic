@@ -31,9 +31,9 @@ func TestSampleCapabilities(t *testing.T) {
 	app.Surface("id:settings-root")
 	app.Surface("id:mini-root")
 
-	// V5：启动即发布假曲目（夜航，播放中 Rate=1）。
-	if info := app.NowPlaying(); info == nil || info.Title != "夜航" || info.Artist != "陈屿" || info.Rate != 1 {
-		t.Fatalf("Now Playing 初始发布 = %+v, want 夜航 / 陈屿 / Rate=1", info)
+	// V5：启动默认不自动播放，但仍立即发布假曲目（夜航，Rate=0）。
+	if info := app.NowPlaying(); info == nil || info.Title != "夜航" || info.Artist != "陈屿" || info.Rate != 0 {
+		t.Fatalf("Now Playing 初始发布 = %+v, want 夜航 / 陈屿 / Rate=0", info)
 	}
 
 	// V2：文件拖入 → 渲染绝对路径。
@@ -42,31 +42,31 @@ func TestSampleCapabilities(t *testing.T) {
 		t.Fatalf("dropped = %q, want 两个绝对路径", got)
 	}
 
-	// V5：媒体命令回调联动（初始播放中 → Toggle 后暂停）。
+	// V5：媒体命令回调联动（初始暂停 → Toggle 后播放）。
 	app.MediaCommand(core.MediaCommand{Kind: core.MediaTogglePlayPause})
-	if st.playing.Get() {
-		t.Fatal("Toggle Play/Pause 后仍显示播放中")
+	if !st.playing.Get() {
+		t.Fatal("Toggle Play/Pause 后应显示播放中")
 	}
 	if got := win.Find("id:media-status").Text; got != "系统命令: Toggle Play/Pause" {
 		t.Fatalf("media-status = %q", got)
 	}
-	if got := app.NowPlaying(); got == nil || got.Rate != 0 {
-		t.Fatalf("暂停后发布 = %+v, want Rate=0", got)
+	if got := app.NowPlaying(); got == nil || got.Rate != 1 {
+		t.Fatalf("播放后发布 = %+v, want Rate=1", got)
 	}
 
 	// V1/V3：主窗播放钮与共享状态联动。
 	win.Press("id:play-pause")
-	if !st.playing.Get() {
-		t.Fatal("按播放钮后应回到播放")
-	}
-	if got := app.NowPlaying(); got == nil || got.Rate != 1 {
-		t.Fatalf("播放后发布 = %+v, want Rate=1", got)
-	}
-	win.Press("id:play-pause")
 	if st.playing.Get() {
-		t.Fatal("再按一次应回到暂停")
+		t.Fatal("按播放钮后应暂停")
 	}
 	if got := app.NowPlaying(); got == nil || got.Rate != 0 {
-		t.Fatalf("再次暂停后发布 = %+v, want Rate=0", got)
+		t.Fatalf("暂停后发布 = %+v, want Rate=0", got)
+	}
+	win.Press("id:play-pause")
+	if !st.playing.Get() {
+		t.Fatal("再按一次应回到播放")
+	}
+	if got := app.NowPlaying(); got == nil || got.Rate != 1 {
+		t.Fatalf("再次播放后发布 = %+v, want Rate=1", got)
 	}
 }

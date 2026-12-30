@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -221,9 +222,9 @@ func TestDockSnapRulesDrag(t *testing.T) {
 	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
 		t.Fatalf("歌词拖近独立列表窗应成并排组：%v", st.dockGroups.GetUntracked())
 	}
-	// 并排组拖列表近主窗 → 整组并入主窗
+	// 并排组拖列表近主窗下方 → 整组并入主窗（主窗只接受上下）
 	mf := st.currentFrame("main")
-	f := desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 20, Y: mf.Y, Width: mainW, Height: soloListH}
+	f := desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 20, Width: mainW, Height: soloListH}
 	st.frames["list"] = f
 	st.snapRelease("list")
 	if len(st.dockGroups.GetUntracked()) != 1 {
@@ -234,7 +235,7 @@ func TestDockSnapRulesDrag(t *testing.T) {
 	app.Settle()
 	dragNear("lyric", "list")
 	mf = st.currentFrame("main")
-	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 20, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 20, Width: lyricW, Height: lyricH}
 	st.snapRelease("lyric")
 	if len(st.dockGroups.GetUntracked()) != 1 {
 		t.Fatalf("并排组拖歌词近主窗应整组并入：%v", st.dockGroups.GetUntracked())
@@ -621,9 +622,9 @@ func TestDockUserRules(t *testing.T) {
 		t.Fatalf("分离列表窗位置应保持 %+v，得 %+v", lfBefore, lf)
 	}
 
-	// ② 把列表窗拖到主窗右侧 gap20 → 松手并入主窗，歌词窗不受牵连。
+	// ② 把列表窗拖到主窗下方 gap20 → 松手并入主窗，歌词窗不受牵连。
 	mf := st.currentFrame("main")
-	dragWindowGesture(t, st, app, "list", mf.X+mf.Width+20, mf.Y+10, false, nil)
+	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+20, false, nil)
 	g := st.dockGroups.GetUntracked()
 	if !inMainGroup(g, regionList) {
 		t.Fatalf("列表拖近主窗松手应并入：%v", g)
@@ -638,6 +639,7 @@ func TestDockUserRules(t *testing.T) {
 	st.applyDock()
 	app.Settle()
 	mf2 := st.currentFrame("main")
+	// 列表已在主窗：歌词贴主窗右侧（保持原方向）
 	dragWindowGesture(t, st, app, "lyric", mf2.X+mf2.Width+15, mf2.Y+10, false, nil)
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
 		t.Fatalf("播放+列表同组时歌词拖近应可并入主窗：%v", st.dockGroups.GetUntracked())
@@ -649,11 +651,12 @@ func TestDockUserRules(t *testing.T) {
 	st.applyDock()
 	app.Settle()
 	mf3 := st.currentFrame("main")
-	dragWindowGesture(t, st, app, "lyric", mf3.X+mainW+10, mf3.Y, false, nil)
+	dragWindowGesture(t, st, app, "lyric", mf3.X, mf3.Y-lyricH-10, false, nil)
 	g = st.dockGroups.GetUntracked()
 	if inMainGroup(g, regionLyric) || inLyricListGroup(g) {
-		t.Fatalf("全独立时歌词不得吸主窗也不得未近列表成并排：%v", g)
+		t.Fatalf("全独立时歌词不得单独吸主窗：%v", g)
 	}
+	// 歌词拖到独立列表窗右侧 → 成并排组（列表窗接受 4 方向）
 	lf3 := st.currentFrame("list")
 	dragWindowGesture(t, st, app, "lyric", lf3.X+lf3.Width+10, lf3.Y+10, false, nil)
 	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
@@ -823,6 +826,7 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	app.Settle()
 	st.listOpen.Set(false)
 	mf := st.currentFrame("main")
+	// 列表已在主窗：歌词贴主窗右侧
 	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
 	st.snapRelease("lyric")
 	assertFullA("拖歌词吸主窗补列表展开")
@@ -831,7 +835,8 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 	st.listOpen.Set(true)
 	app.Settle()
-	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: mainW, Height: soloListH}
 	st.snapRelease("list")
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
 		t.Fatalf("① 列表吸主窗应为 b：%v", st.dockGroups.GetUntracked())
@@ -849,7 +854,355 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	assertLegal("③ 列表+歌词")
 
 	mf = st.currentFrame("main")
-	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: dockedWideW, Height: soloListH}
+	// 并排组整组吸主窗只接受上下：拖到主窗下方
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: dockedWideW, Height: soloListH}
 	st.snapRelease("list")
 	assertFullA("④ 并排组整组吸主窗")
+}
+
+func surfaceOf(app *nsgotest.App, testID string) *nsgotest.Surface {
+	for _, s := range app.Surfaces() {
+		if findID(s, testID) != nil {
+			return s
+		}
+	}
+	return nil
+}
+
+func TestDockEdgesWhitelistAndPersistence(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	app.Settle()
+
+	if got := st.edgeOf(regionList); got != "bottom" {
+		t.Fatalf("默认 list 方位应为 bottom，得 %s", got)
+	}
+	for _, e := range []string{"left", "right", "bad"} {
+		st.setEdge(regionList, e)
+		if got := st.edgeOf(regionList); got != "bottom" {
+			t.Fatalf("list 方位不允许 %s，得 %s", e, got)
+		}
+	}
+	st.setEdge(regionList, "top")
+	if got := st.edgeOf(regionList); got != "top" {
+		t.Fatalf("list 应可设 top，得 %s", got)
+	}
+	for _, e := range []string{"top", "bottom", "left", "right"} {
+		st.setEdge(regionLyric, e)
+		if got := st.edgeOf(regionLyric); got != e {
+			t.Fatalf("lyric 应允许 %s，得 %s", e, got)
+		}
+	}
+	st.setEdge(regionLyric, "left")
+	st.loadDock()
+	if st.edgeOf(regionList) != "top" || st.edgeOf(regionLyric) != "left" {
+		t.Fatalf("loadDock 应恢复持久化方位：list=%s lyric=%s", st.edgeOf(regionList), st.edgeOf(regionLyric))
+	}
+
+	_ = storage.NewUiStateRepo(db).Set("dockEdges", map[string]string{"list": "left", "lyric": "bad", "extra": "top"})
+	st.loadDock()
+	if st.edgeOf(regionList) != "bottom" || st.edgeOf(regionLyric) != "right" {
+		t.Fatalf("脏数据应回落默认方位：list=%s lyric=%s", st.edgeOf(regionList), st.edgeOf(regionLyric))
+	}
+}
+
+func TestDockFourDirectionLayout(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+
+	for _, tc := range []struct {
+		le, ye                         string
+		w, h                           core.Points
+		lyricX, lyricY, lyricW, lyricH core.Points
+	}{
+		{"bottom", "right", 720, 660, 420, 0, 300, 660},
+		{"bottom", "left", 720, 660, 0, 0, 300, 660},
+		{"bottom", "bottom", 420, 1180, 0, 660, 420, 520},
+		{"bottom", "top", 420, 1180, 0, 0, 420, 520},
+		{"top", "right", 720, 660, 420, 0, 300, 660},
+	} {
+		st.dockEdges.Set(map[string]string{regionList: tc.le, regionLyric: tc.ye})
+		st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+		st.applyDock()
+		app.Settle()
+		if rw, rh := rootSize(win); rw != tc.w || rh != tc.h {
+			t.Fatalf("list=%s lyric=%s 主窗根尺寸应 %v×%v，得 %v×%v", tc.le, tc.ye, tc.w, tc.h, rw, rh)
+		}
+		if fw, fh := st.currentFrame("main").Width, st.currentFrame("main").Height; fw != tc.w || fh != tc.h {
+			t.Fatalf("list=%s lyric=%s 原生主窗帧应 %v×%v，得 %v×%v", tc.le, tc.ye, tc.w, tc.h, fw, fh)
+		}
+		yc := findID(win, "lyric-column")
+		if yc == nil || yc.Frame.Origin.X != tc.lyricX || yc.Frame.Origin.Y != tc.lyricY ||
+			yc.Frame.Size.Width != tc.lyricW || yc.Frame.Size.Height != tc.lyricH {
+			t.Fatalf("list=%s lyric=%s 歌词段位置尺寸不符：%+v", tc.le, tc.ye, yc)
+		}
+	}
+
+	st.dockEdges.Set(map[string]string{regionList: "top", regionLyric: "right"})
+	st.setGroups([][]string{{regionNow, regionList}})
+	st.applyDock()
+	app.Settle()
+
+	for _, tc := range []struct {
+		ye             string
+		w, h           core.Points
+		lx, ly, yx, yy core.Points
+	}{
+		{"right", 720, 520, 0, 0, 420, 0},
+		{"left", 720, 520, 300, 0, 0, 0},
+		{"top", 420, 1040, 0, 520, 0, 0},
+		{"bottom", 420, 1040, 0, 0, 0, 520},
+	} {
+		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: tc.ye})
+		lw, lh, _ := joinSize(core.Points(mainW), core.Points(soloListH), core.Points(lyricW), core.Points(lyricH), tc.ye)
+		st.listSize.Set(core.Point{X: lw, Y: lh})
+		st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+		st.applyDock()
+		app.Settle()
+		lsurf := surfaceOf(app, "list-root")
+		if lsurf == nil {
+			t.Fatalf("lyric=%s 列表窗不可见", tc.ye)
+		}
+		lr := findID(lsurf, "list-root")
+		lc := findID(lsurf, "list-col")
+		yc := findID(lsurf, "lyric-column")
+		if lr == nil || lc == nil || yc == nil {
+			t.Fatalf("lyric=%s 列表窗缺少列表或歌词段", tc.ye)
+		}
+		if lr.Frame.Size.Width != tc.w || lr.Frame.Size.Height != tc.h {
+			t.Fatalf("lyric=%s 列表窗尺寸应 %v×%v，得 %v×%v", tc.ye, tc.w, tc.h, lr.Frame.Size.Width, lr.Frame.Size.Height)
+		}
+		if st.currentFrame("list").Width != tc.w || st.currentFrame("list").Height != tc.h {
+			t.Fatalf("lyric=%s 列表窗原生帧尺寸不符：%+v", tc.ye, st.currentFrame("list"))
+		}
+		if lc.Frame.Origin.X != tc.lx || lc.Frame.Origin.Y != tc.ly || yc.Frame.Origin.X != tc.yx || yc.Frame.Origin.Y != tc.yy {
+			t.Fatalf("lyric=%s 段位置不符：list=(%v,%v) lyric=(%v,%v)", tc.ye, lc.Frame.Origin.X, lc.Frame.Origin.Y, yc.Frame.Origin.X, yc.Frame.Origin.Y)
+		}
+	}
+}
+
+func TestDockFourDirectionSnapRules(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+
+	resetSolo := func() {
+		st.listOpen.Set(true)
+		st.lyricOpen.Set(true)
+		st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+		st.dockEdges.Set(defaultEdges())
+		st.applyDock()
+		app.Settle()
+	}
+
+	resetSolo()
+	mf := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	if st.snapRelease("list") {
+		t.Fatal("列表贴主窗右侧不应磁吸（主窗只接受上下）")
+	}
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y - soloListH - 10, Width: mainW, Height: soloListH}
+	if !st.snapRelease("list") {
+		t.Fatal("列表贴主窗上方应磁吸")
+	}
+	app.Settle()
+	if st.edgeOf(regionList) != "top" || !inMainGroup(st.dockGroups.GetUntracked(), regionList) {
+		t.Fatalf("列表贴上应记录 list.edge=top：edge=%s g=%v", st.edgeOf(regionList), st.dockGroups.GetUntracked())
+	}
+
+	listToLyric := func(dx, dy core.Points, wantLyricEdge string, wantW, wantH core.Points) {
+		resetSolo()
+		yf := st.currentFrame("lyric")
+		st.frames["list"] = desktop.WindowFrame{Move: true, X: yf.X + dx, Y: yf.Y + dy, Width: mainW, Height: soloListH}
+		if !st.snapRelease("list") {
+			t.Fatalf("列表拖向歌词应吸成并排组（dx=%v dy=%v）", dx, dy)
+		}
+		app.Settle()
+		g := st.dockGroups.GetUntracked()
+		if !inLyricListGroup(g) || inMainGroup(g, regionList) {
+			t.Fatalf("列表+歌词应成独立并排组：%v", g)
+		}
+		if st.edgeOf(regionLyric) != wantLyricEdge {
+			t.Fatalf("列表相对歌词 (dx=%v,dy=%v) 后歌词方位应 %s，得 %s", dx, dy, wantLyricEdge, st.edgeOf(regionLyric))
+		}
+		if lf := st.currentFrame("list"); lf.Width != wantW || lf.Height != wantH {
+			t.Fatalf("并排列表窗尺寸应 %v×%v，得 %v×%v", wantW, wantH, lf.Width, lf.Height)
+		}
+	}
+	listToLyric(lyricW+10, 0, "left", 720, 520)
+	listToLyric(-(mainW + 10), 0, "right", 720, 520)
+	listToLyric(0, -(soloListH + 10), "bottom", 420, 1040)
+	listToLyric(0, lyricH+10, "top", 420, 1040)
+
+	lyricToList := func(dx, dy core.Points, wantEdge string, wantW, wantH core.Points) {
+		resetSolo()
+		lf := st.currentFrame("list")
+		st.frames["lyric"] = desktop.WindowFrame{Move: true, X: lf.X + dx, Y: lf.Y + dy, Width: lyricW, Height: lyricH}
+		if !st.snapRelease("lyric") {
+			t.Fatalf("歌词拖向列表应吸成并排组（dx=%v dy=%v）", dx, dy)
+		}
+		app.Settle()
+		if st.edgeOf(regionLyric) != wantEdge {
+			t.Fatalf("歌词贴列表方位应 %s，得 %s", wantEdge, st.edgeOf(regionLyric))
+		}
+		if lf := st.currentFrame("list"); lf.Width != wantW || lf.Height != wantH {
+			t.Fatalf("并排列表窗尺寸应 %v×%v，得 %v×%v", wantW, wantH, lf.Width, lf.Height)
+		}
+	}
+	lyricToList(-(lyricW + 10), 0, "left", 720, 520)
+	lyricToList(mainW+10, 0, "right", 720, 520)
+	lyricToList(0, -(lyricH + 10), "top", 420, 1040)
+	lyricToList(0, soloListH+10, "bottom", 420, 1040)
+
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "left"})
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: 720, Height: soloListH}
+	st.snapRelease("list")
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || st.edgeOf(regionList) != "bottom" || st.edgeOf(regionLyric) != "left" {
+		t.Fatalf("并排组吸主窗应保持组内 lyric 方位：g=%v edges=%v", st.dockGroups.GetUntracked(), st.dockEdges.GetUntracked())
+	}
+}
+
+func TestDockSeamAboveNeighborStackOrder(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	lastAmongSiblings := func(v *nsgotest.View, label string) {
+		if v == nil || v.Parent == nil {
+			t.Fatalf("%s 缺少父节点", label)
+		}
+		p := v.Parent
+		if len(p.Children) == 0 || p.Children[len(p.Children)-1] != v {
+			t.Fatalf("%s 未排在兄弟堆叠最上层，跨缝分离钮会被后绘制兄弟段遮挡", label)
+		}
+	}
+
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	for _, yEdge := range []string{"left", "right", "top", "bottom"} {
+		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: yEdge})
+		st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+		st.applyDock()
+		app.Settle()
+		lastAmongSiblings(findID(win, "lyric-column"), "主窗 lyric="+yEdge)
+	}
+
+	st.dockEdges.Set(map[string]string{regionList: "top", regionLyric: "right"})
+	st.setGroups([][]string{{regionNow, regionList}})
+	st.applyDock()
+	app.Settle()
+	lastAmongSiblings(findID(win, "list-dock-seg"), "主窗 list=top")
+
+	for _, yEdge := range []string{"left", "top", "right"} {
+		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: yEdge})
+		lw, lh, _ := joinSize(core.Points(mainW), core.Points(soloListH), core.Points(lyricW), core.Points(lyricH), yEdge)
+		st.listSize.Set(core.Point{X: lw, Y: lh})
+		st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
+		st.applyDock()
+		app.Settle()
+		lsurf := surfaceOf(app, "list-root")
+		if lsurf == nil {
+			t.Fatal("列表窗不可见")
+		}
+		lastAmongSiblings(findID(lsurf, "lyric-column"), "列表窗 lyric="+yEdge)
+	}
+}
+
+func TestWindowResizeByEdge(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+	st.toggleDockRegion(regionList)
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+
+	resizeGesture := func(key, barID, title string, newW, newH core.Points) {
+		var surf *nsgotest.Surface
+		for _, s := range app.Surfaces() {
+			if findID(s, map[string]string{"list": "list-root", "lyric": "lyric-root"}[key]) != nil {
+				surf = s
+			}
+		}
+		if surf == nil {
+			t.Fatalf("%s 独立窗不可见", key)
+		}
+		_ = core.MouseButtonHeld(st.windowOf(key).Scope(), core.MouseButtonLeft)
+		app.Settle()
+		cur := st.watchFrame(key)
+		st.lastSeen[key] = cur
+		st.dockWatchTick()
+
+		surf.MouseDown(barID, core.MouseButtonLeft)
+		app.Settle()
+		st.dockWatchTick()
+
+		const steps = 4
+		for i := 1; i <= steps; i++ {
+			w := cur.Width + (newW-cur.Width)*core.Points(i)/steps
+			h := cur.Height + (newH-cur.Height)*core.Points(i)/steps
+			x := cur.X - (w - cur.Width) // 模拟拖左边缩放：X 与宽同时变化
+			setPlatformFrame(app, title, x, cur.Y, w, h)
+			st.dockWatchTick()
+		}
+		surf.MouseUp(barID, core.MouseButtonLeft)
+		app.Settle()
+		for i := 0; i < 3; i++ {
+			st.dockWatchTick()
+		}
+		app.Settle()
+	}
+
+	gBefore := st.dockGroups.GetUntracked()
+	resizeGesture("list", "id:barList", "播放列表", 560, 760)
+	if lf := st.currentFrame("list"); lf.Width != 560 || lf.Height != 760 {
+		t.Fatalf("拖边缩放后列表窗帧应为 560×760，得 %+v", lf)
+	}
+	lsurf := surfaceOf(app, "list-root")
+	if lr := findID(lsurf, "list-root"); lr == nil || lr.Frame.Size.Width != 560 || lr.Frame.Size.Height != 760 {
+		t.Fatalf("列表窗根视图未跟随缩放：%+v", lr)
+	}
+	if lc := findID(lsurf, "list-col"); lc == nil || lc.Frame.Size.Height < 700 {
+		t.Fatalf("列表段未随窗口拉高撑满：%+v", lc)
+	}
+	if !reflect.DeepEqual(st.dockGroups.GetUntracked(), gBefore) {
+		t.Fatalf("拖边缩放不得触发磁吸：g=%v want %v", st.dockGroups.GetUntracked(), gBefore)
+	}
+
+	toggleLyric(st.scope, st)
+	toggleLyric(st.scope, st)
+	app.Settle()
+	if lf := st.currentFrame("list"); lf.Width != 560 || lf.Height != 760 {
+		t.Fatalf("显隐切换不应重置用户手动调整的列表尺寸：%+v", lf)
+	}
+
+	resizeGesture("lyric", "id:barLyric", "歌词秀", 420, 700)
+	if lf := st.currentFrame("lyric"); lf.Width != 420 || lf.Height != 700 {
+		t.Fatalf("拖边缩放后歌词窗帧应为 420×700，得 %+v", lf)
+	}
+	ysurf := surfaceOf(app, "lyric-root")
+	if yr := findID(ysurf, "lyric-root"); yr == nil || yr.Frame.Size.Width != 420 || yr.Frame.Size.Height != 700 {
+		t.Fatalf("歌词窗根视图未跟随缩放：%+v", yr)
+	}
+	if !reflect.DeepEqual(st.dockGroups.GetUntracked(), gBefore) {
+		t.Fatalf("歌词窗拖边缩放不得触发磁吸：g=%v", st.dockGroups.GetUntracked())
+	}
+
+	st.toggleDockRegion(regionList)
+	st.toggleDockRegion(regionList)
+	app.Settle()
+	if lf := st.currentFrame("list"); lf.Width != mainW || lf.Height != soloListH {
+		t.Fatalf("重新磁吸并分离后列表窗应恢复规范尺寸 %d×%d，得 %+v", mainW, soloListH, lf)
+	}
 }

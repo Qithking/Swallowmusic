@@ -328,7 +328,7 @@ func settingsPlayback(st *state) core.Node {
 	return groupCol("播放",
 		settingsRow("默认播放模式", "顺序 / 列表循环 / 单曲循环 / 随机（R04）", false, microSeg("msegDefaultMode", []string{"顺序", "循环", "单曲", "随机"}, func() int { return modeIdxName(st.setSvc.String("defaultMode", "order")) }, func(i int) { st.setSvc.Set("defaultMode", []string{"order", "repeat", "one", "shuffle"}[i]) })),
 		settingsRow("关闭窗口时", "隐藏继续播放 / 最小化到托盘 / 退出（R11 ③）", false, microSeg("msegClose", []string{"隐藏", "托盘", "退出"}, func() int { return closeIdx(st.setSvc.String("closeBehavior", "hide")) }, func(i int) { st.setSvc.Set("closeBehavior", []string{"hide", "tray", "quit"}[i]) })),
-		settingsRow("启动续播", "重启后从上次位置继续（R19）", true, toggleSwitch("swResume", func() bool { return st.setSvc.Bool("resumeOnStart", true) }, func() { st.setSvc.Set("resumeOnStart", !st.setSvc.Bool("resumeOnStart", true)) })),
+		settingsRow("自动播放", "启动时自动从上次位置继续播放（R19）", true, toggleSwitch("swAutoPlay", func() bool { return st.setSvc.Bool("autoPlay", false) }, func() { v := !st.setSvc.Bool("autoPlay", false); st.setSvc.Set("autoPlay", v) })),
 	)
 }
 

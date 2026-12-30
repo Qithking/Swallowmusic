@@ -69,6 +69,8 @@ temp/
 *.tmp
 
 # Local-only files
+.catpaw/
+.meituan-catpaw/
 .work/
 .spike/
 .screenshots/

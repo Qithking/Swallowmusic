@@ -113,7 +113,8 @@ func TestDockDragListToMovedMain(t *testing.T) {
 
 	// 用户把主窗拖到 (100,100) 放定（平台几何在 100,100）
 	setPlatformFrame(app, "SwallowMusic", 100, 100, mainW, soloNowH)
-	dragWindowGesture(t, st, app, "list", 100+mainW+15, 120, false, nil)
+	// 主窗只接受上下磁吸：列表拖到主窗下方
+	dragWindowGesture(t, st, app, "list", 100, 100+soloNowH+15, false, nil)
 
 	g := st.dockGroups.GetUntracked()
 	if !inMainGroup(g, regionList) || inMainGroup(g, regionLyric) {
@@ -128,7 +129,7 @@ func TestDockDragQuickSnapAfterDetach(t *testing.T) {
 	app.Settle()
 
 	mf := st.currentFrame("main")
-	dragWindowGesture(t, st, app, "list", mf.X+mf.Width+12, mf.Y+10, false, nil)
+	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+12, false, nil)
 
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) {
 		t.Fatalf("分离后快速拖列表贴主窗应磁吸（不被免疫窗吞掉）：groups=%v", st.dockGroups.GetUntracked())
@@ -144,8 +145,8 @@ func TestDockDragMainToList(t *testing.T) {
 	st.frames["list"] = desktop.WindowFrame{X: 600, Y: 200, Width: mainW, Height: soloListH, Move: true}
 	st.dockWatchTick()
 
-	// 主窗右缘拖到列表左缘外 15px
-	dragWindowGesture(t, st, app, "main", 600-mainW-15, 205, false, nil)
+	// 主窗下缘拖到列表上缘外 15px（主窗只接受上下磁吸）
+	dragWindowGesture(t, st, app, "main", 600, 200-soloNowH-15, false, nil)
 	g := st.dockGroups.GetUntracked()
 	if !inMainGroup(g, regionList) || inMainGroup(g, regionLyric) {
 		t.Fatalf("拖主窗贴独立列表窗松手应磁吸为 ① 主+列：groups=%v", g)
@@ -161,7 +162,8 @@ func TestDockDragPairedRightEdgeToMainLeft(t *testing.T) {
 	app.Settle()
 	mf := st.currentFrame("main")
 	setPlatformFrame(app, "SwallowMusic", mf.X, mf.Y, mf.Width, mf.Height)
-	dragWindowGesture(t, st, app, "list", mf.X-dockedWideW-15, mf.Y, false, nil)
+	// 并排组整组吸主窗只接受上下：拖到主窗下方
+	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+15, false, nil)
 
 	g := st.dockGroups.GetUntracked()
 	if len(g) != 1 || !inMainGroup(g, regionList) || !inMainGroup(g, regionLyric) {
@@ -175,7 +177,7 @@ func TestDockDragNoSnapBeforeRelease(t *testing.T) {
 	st.toggleDockRegion(regionList) // 列表独立
 	app.Settle()
 	mf := st.currentFrame("main")
-	dragWindowGesture(t, st, app, "list", mf.X+mf.Width+15, mf.Y+20, true, func() {
+	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+15, true, func() {
 		if inMainGroup(st.dockGroups.GetUntracked(), regionList) {
 			t.Fatalf("未松手仅停顿就提前磁吸了：groups=%v", st.dockGroups.GetUntracked())
 		}
@@ -209,10 +211,10 @@ func TestDockDragTimerLoop(t *testing.T) {
 	start := st.currentFrame("list")
 	ls.MouseDown("id:barList", core.MouseButtonLeft)
 	app.Settle()
-	targetX := mf.X + mf.Width + 16
+	targetY := mf.Y + mf.Height + 16
 	for i := 1; i <= 4; i++ {
-		x := start.X + (targetX-start.X)*core.Points(i)/4
-		y := start.Y + (mf.Y+10-start.Y)*core.Points(i)/4
+		x := start.X + (mf.X-start.X)*core.Points(i)/4
+		y := start.Y + (targetY-start.Y)*core.Points(i)/4
 		setPlatformFrame(app, "播放列表", x, y, mainW, soloListH)
 		app.Advance(130 * time.Millisecond) // 由 watchDock 的 AfterFunc 自动跑 dockWatchTick
 	}
