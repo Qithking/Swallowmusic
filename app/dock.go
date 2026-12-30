@@ -32,12 +32,13 @@ const (
 	dockedWideW = mainW + lyricW // 歌词并入的右列组合总宽 720
 )
 
-// 拖窗吸附参数（SNAP=24 阈值 / OVERLAP=56 重叠量）。
+// 拖窗吸附参数（安全距离阈值 20px / OVERLAP=56 重叠量；分离位移 = snapDist + 5）。
 const (
-	snapDist    = 24
-	snapOverlap = 56
-	dockGap     = 10           // 并排组（列表|歌词）贴靠间隙
-	detachDist  = snapDist * 2 // 并排组拆组阈值：被拖开超此间距即解散
+	snapDist      = 20
+	snapOverlap   = 56
+	detachSafeGap = snapDist + 5
+	dockGap       = 10           // 并排组（列表|歌词）贴靠间隙
+	detachDist    = snapDist * 2 // 并排组拆组阈值：被拖开超此间距即解散
 )
 
 // applyFrame 记录并应用窗口几何（frames 表是拖拽/吸附的唯一几何事实源：
@@ -123,9 +124,7 @@ type snapTarget struct {
 	Edge   string // computeSnap 命中的边（right/left/top/bottom，摆位统一由 applyDock 规范）
 }
 
-// computeSnap 被拖窗 frame（释放位置）对主窗：边距 ≤snapDist 且交叉轴重叠 ≥snapOverlap
-// → 命中最近的一侧（原型 dock.js SNAP=24/OVERLAP=56 口径；指示线已按用户口径移除，
-// 只在松手时判定一次，拖拽过程零额外窗口操作）。
+// computeSnap 松手位置对主窗边距 ≤snapDist(20) 且交叉轴重叠 ≥snapOverlap(56) 时命中最近一侧。
 func computeSnap(drag, main desktop.WindowFrame, dragW, dragH core.Points) (snapTarget, bool) {
 	type side struct {
 		edge     string
@@ -172,8 +171,21 @@ func computeSnap(drag, main desktop.WindowFrame, dragW, dragH core.Points) (snap
 	return best, found
 }
 
+// dockMagnetEnabled 支持磁吸开关（非响应式读取，nil 默认开启）。
+func (st *state) dockMagnetEnabled() bool {
+	return st.dockEnabled == nil || st.dockEnabled.GetUntracked()
+}
+
+// dockMagnetOnUI 支持磁吸开关（响应式 Get，供 core.Show 条件挂载按钮）。
+func (st *state) dockMagnetOnUI() bool {
+	return st.dockEnabled == nil || st.dockEnabled.Get()
+}
+
 // snapRelease 对 key 当前几何做一次松手吸附判定；命中→并入宿主。返回是否并入。
 func (st *state) snapRelease(key string) bool {
+	if !st.dockMagnetEnabled() {
+		return false
+	}
 	var hit snapTarget
 	var ok bool
 	if key == "main" {
@@ -838,11 +850,87 @@ func expandPos(x, y, ow, oh, nw, nh core.Points, edge string) (core.Points, core
 	return x, y
 }
 
-// applyDock 按当前组合与方位调整三窗尺寸/显隐（尺寸与 views 的计算一致）。
-// 未指定扩展边时不挪动任何窗口位置；合并指定扩展边时向上/左扩展补偿使宿主内容原位不动。
+// dockDetachPlace 记录被拆区域、原宿主窗 key 与拆分前相对宿主的方位边。
+type dockDetachPlace struct {
+	region string
+	host   string
+	edge   string
+}
+
+// detachRegionNear 用户点击分离：记录被拆窗相对宿主的原磁吸边，走标准拆组后由 applyDock 一次性落位。
+func (st *state) detachRegionNear(region string) {
+	g := st.dockGroups.GetUntracked()
+	idx := groupOf(g, region)
+	if idx < 0 || len(g[idx]) <= 1 {
+		return
+	}
+	host, edge := "main", st.edgeOf(region)
+	if idx != 0 {
+		if region != regionLyric {
+			st.detachRegion(region)
+			return
+		}
+		host, edge = "list", st.edgeOf(regionLyric)
+	}
+	st.detachPlaces = append(st.detachPlaces, dockDetachPlace{region: region, host: host, edge: edge})
+	if region == regionLyric {
+		st.lyricOpen.Set(true)
+	}
+	st.detachRegion(region)
+}
+
+// shrinkPos 点击分离宿主收缩补偿：拆左/上边时锚定宿主右/底边，剩余内容屏幕位置不跳。
+func shrinkPos(x, y, ow, oh, nw, nh core.Points, edge string) (core.Points, core.Points) {
+	switch edge {
+	case "top":
+		if d := oh - nh; d > 0 {
+			y += d
+		}
+	case "left":
+		if d := ow - nw; d > 0 {
+			x += d
+		}
+	}
+	return x, y
+}
+
+// safePlacePos 被拆窗贴在宿主新外框沿原磁吸边外侧 detachSafeGap（snapDist+5=25px）处。
+func safePlacePos(hf desktop.WindowFrame, ww, wh core.Points, edge string) (core.Points, core.Points) {
+	switch edge {
+	case "left":
+		return hf.X - ww - detachSafeGap, hf.Y
+	case "right":
+		return hf.X + hf.Width + detachSafeGap, hf.Y
+	case "top":
+		return hf.X, hf.Y - wh - detachSafeGap
+	default:
+		return hf.X, hf.Y + hf.Height + detachSafeGap
+	}
+}
+
+func findDetachPlace(places []dockDetachPlace, region string) *dockDetachPlace {
+	for i := range places {
+		if places[i].region == region {
+			return &places[i]
+		}
+	}
+	return nil
+}
+
+// applyDock 按组合与方位调整三窗尺寸/显隐；合并/点击分离按指定边补偿宿主位置，分离落点一次性消费。
 func (st *state) applyDock() {
 	mainExp, listExp := st.mainExpandEdge, st.listExpandEdge
 	st.mainExpandEdge, st.listExpandEdge = "", ""
+	places := st.detachPlaces
+	st.detachPlaces = nil
+	mainShk, listShk := "", ""
+	for _, p := range places {
+		if p.host == "main" {
+			mainShk = p.edge
+		} else if p.host == "list" {
+			listShk = p.edge
+		}
+	}
 	if r := st.soloMainSideRegion(); r != "" {
 		if r == regionLyric {
 			st.lyricOpen.Set(true)
@@ -859,6 +947,9 @@ func (st *state) applyDock() {
 		f := st.currentFrame("main")
 		w, h, _ := st.mainLayoutSizeDir()
 		nx, ny := expandPos(f.X, f.Y, f.Width, f.Height, w, h, mainExp)
+		if mainShk != "" {
+			nx, ny = shrinkPos(f.X, f.Y, f.Width, f.Height, w, h, mainShk)
+		}
 		st.markAppMove("main", desktop.WindowFrame{X: nx, Y: ny, Width: w, Height: h})
 	}
 
@@ -869,6 +960,12 @@ func (st *state) applyDock() {
 			f := st.currentFrame("list")
 			lw, lh, _ := st.listWindowLayout()
 			nx, ny := expandPos(f.X, f.Y, f.Width, f.Height, lw, lh, listExp)
+			if listShk != "" {
+				nx, ny = shrinkPos(f.X, f.Y, f.Width, f.Height, lw, lh, listShk)
+			}
+			if p := findDetachPlace(places, regionList); p != nil && st.windowOf(p.host) != nil {
+				nx, ny = safePlacePos(st.currentFrame(p.host), lw, lh, p.edge)
+			}
 			st.markAppMove("list", desktop.WindowFrame{X: nx, Y: ny, Width: lw, Height: lh})
 			st.list.Show()
 		}
@@ -880,7 +977,10 @@ func (st *state) applyDock() {
 		} else {
 			f := st.currentFrame("lyric")
 			sz := st.segSizeUntracked(regionLyric)
-			if sz.X > 0 && sz.Y > 0 && (f.Width != sz.X || f.Height != sz.Y) {
+			if p := findDetachPlace(places, regionLyric); p != nil && sz.X > 0 && sz.Y > 0 && st.windowOf(p.host) != nil {
+				px, py := safePlacePos(st.currentFrame(p.host), sz.X, sz.Y, p.edge)
+				st.markAppMove("lyric", desktop.WindowFrame{X: px, Y: py, Width: sz.X, Height: sz.Y})
+			} else if sz.X > 0 && sz.Y > 0 && (f.Width != sz.X || f.Height != sz.Y) {
 				st.markAppMove("lyric", desktop.WindowFrame{X: f.X, Y: f.Y, Width: sz.X, Height: sz.Y})
 			}
 			st.lyric.Show()
@@ -910,11 +1010,11 @@ func (st *state) showRegions() {
 	st.applyDock()
 }
 
-// toggleDockRegion 磁吸钮动作（与拖拽同规，用户规则 2026-12-29）：
-// now 钮=全部合并↔全部独立；list/lyric 钮按当前组合切换——
-// 已在主窗组或并排组内=分离回独立窗；纯独立=吸向宿主
-// （列表→主窗；歌词→列表在主窗则并主窗，否则与独立列表窗并排）。
+// toggleDockRegion 磁吸切换：组内分离走近端落位、独立时吸向宿主（regionNow 全合/全拆保留内部调用），受支持磁吸开关约束。
 func (st *state) toggleDockRegion(region string) {
+	if !st.dockMagnetEnabled() {
+		return
+	}
 	g := st.dockGroups.GetUntracked()
 	if region == regionNow {
 		if len(g) == 1 {
@@ -934,7 +1034,7 @@ func (st *state) toggleDockRegion(region string) {
 		return
 	}
 	if len(g[idx]) > 1 { // 主窗组或并排组内 → 摘出为独立区
-		st.detachRegion(region)
+		st.detachRegionNear(region)
 		st.notify("已分离：" + regionName(region) + " 回到独立小窗（自带标题栏）")
 		return
 	}

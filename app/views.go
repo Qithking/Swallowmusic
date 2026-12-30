@@ -322,21 +322,23 @@ func (st *state) listRegionChildren(cx *core.Scope) []core.Node {
 					core.Icon{TestID: "listLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}},
 					core.Text{Content: "播放列表", Style: core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, Color: colText2()}},
 					core.View{Style: core.Style{FlexGrow: 1}},
-					base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
-						StyleFunc: func() core.Style {
-							s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
-							if dockedState(st.dockGroups.Get(), regionList) {
-								s.Background = colAccentSoft()
-							}
-							return s
-						},
-						Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
-							c := core.RGB(cIcon)
-							if dockedState(st.dockGroups.Get(), regionList) {
-								c = core.RGB(cAccentHi)
-							}
-							return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
-						}}}},
+					core.Show{When: st.dockMagnetOnUI, Then: func(*core.Scope) core.Node {
+						return base.Button{TestID: "btnDockListWin", OnPress: func(core.PressEvent) { st.toggleDockRegion(regionList) },
+							StyleFunc: func() core.Style {
+								s := core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}}
+								if dockedState(st.dockGroups.Get(), regionList) {
+									s.Background = colAccentSoft()
+								}
+								return s
+							},
+							Children: []core.Node{core.Icon{SVG: lucide.Magnet(), StyleFunc: func() core.Style {
+								c := core.RGB(cIcon)
+								if dockedState(st.dockGroups.Get(), regionList) {
+									c = core.RGB(cAccentHi)
+								}
+								return core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: c}
+							}}}}
+					}},
 					base.Button{TestID: "btnListWinClose", OnPress: func(core.PressEvent) { st.setListOpen(false) },
 						Style:    core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: core.RGB(cSurface2)}},
 						Children: []core.Node{core.Icon{SVG: lucide.X(), Style: core.Style{Width: core.Pt(12), Height: core.Pt(12), Color: core.RGB(cIcon)}}}},
@@ -558,7 +560,6 @@ func titleBar(cx *core.Scope, st *state) core.Node {
 			core.Icon{TestID: "tbLogo", SVG: swallowMark(), Style: core.Style{Width: core.Pt(15), Height: core.Pt(13), Color: core.RGB(cAccent)}}, // 品牌燕形
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.View{TestID: "tbScan", Style: core.Style{Width: core.Pt(0), Height: core.Pt(0)}},
-			tbBtn("btnDockNow", lucide.Magnet(), nil, func() bool { return len(st.dockGroups.Get()) == 1 }, func(core.PressEvent) { st.toggleDockRegion(regionNow) }),
 			core.View{
 				TestID: "tbTraffic",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
@@ -1714,40 +1715,41 @@ func filepathExt(p string) string {
 // TestIDOr 只是可读性占位（避免与字段名冲突的三目写法）。
 func TestIDOr(s string) string { return s }
 
-// seamBar 是磁吸缝上的「分离」钮（03 #10，对齐原型 .seam）：绝对定位跨缝居中，
-// hover 外框才淡入。seamEdge=缝所在边：top/bottom 横排跨横缝，left/right 竖排跨竖缝。
+// seamBar 是磁吸缝上的「分离」钮（受支持磁吸开关控制显隐）：绝对定位跨缝，hover 淡入，seamEdge 定横竖排。
 func seamBar(st *state, region, testID, seamEdge string, hover *core.Signal[bool]) core.Node {
-	side := seamEdge == "left" || seamEdge == "right"
-	return core.View{
-		TestID: testID + "-seam",
-		StyleFunc: func() core.Style {
-			p := core.Style{Position: core.Absolute, ZIndex: 22, Opacity: core.Alpha(0),
-				JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter,
-				Transition: core.Transition{Duration: 150 * time.Millisecond, Properties: core.TransitionOpacity | core.TransitionTransform}}
-			switch seamEdge {
-			case "left":
-				p.Top, p.Bottom, p.Left = core.Pt(0), core.Pt(0), core.Pt(-9)
-				p.Width, p.Direction = core.Pt(18), core.Column
-			case "right":
-				p.Top, p.Bottom, p.Right = core.Pt(0), core.Pt(0), core.Pt(-9)
-				p.Width, p.Direction = core.Pt(18), core.Column
-			case "bottom":
-				p.Bottom, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
-				p.Height, p.Direction = core.Pt(18), core.Row
-			default:
-				p.Top, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
-				p.Height, p.Direction = core.Pt(18), core.Row
-			}
-			if hover.Get() {
-				p.Opacity = core.Alpha(1)
-				p.Transform.Scale = 1
-			} else {
-				p.Transform.Scale = 0.86
-			}
-			return p
-		},
-		Children: []core.Node{seamBtn(st, region, testID, side)},
-	}
+	return core.Show{When: st.dockMagnetOnUI, Then: func(*core.Scope) core.Node {
+		side := seamEdge == "left" || seamEdge == "right"
+		return core.View{
+			TestID: testID + "-seam",
+			StyleFunc: func() core.Style {
+				p := core.Style{Position: core.Absolute, ZIndex: 22, Opacity: core.Alpha(0),
+					JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter,
+					Transition: core.Transition{Duration: 150 * time.Millisecond, Properties: core.TransitionOpacity | core.TransitionTransform}}
+				switch seamEdge {
+				case "left":
+					p.Top, p.Bottom, p.Left = core.Pt(0), core.Pt(0), core.Pt(-9)
+					p.Width, p.Direction = core.Pt(18), core.Column
+				case "right":
+					p.Top, p.Bottom, p.Right = core.Pt(0), core.Pt(0), core.Pt(-9)
+					p.Width, p.Direction = core.Pt(18), core.Column
+				case "bottom":
+					p.Bottom, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
+					p.Height, p.Direction = core.Pt(18), core.Row
+				default:
+					p.Top, p.Left, p.Right = core.Pt(-9), core.Pt(0), core.Pt(0)
+					p.Height, p.Direction = core.Pt(18), core.Row
+				}
+				if hover.Get() {
+					p.Opacity = core.Alpha(1)
+					p.Transform.Scale = 1
+				} else {
+					p.Transform.Scale = 0.86
+				}
+				return p
+			},
+			Children: []core.Node{seamBtn(st, region, testID, side)},
+		}
+	}}
 }
 
 func seamBtn(st *state, region, testID string, side bool) core.Node {

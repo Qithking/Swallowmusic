@@ -12,7 +12,7 @@ func New(db *storage.DB) *Service { return &Service{repo: storage.NewSettingsRep
 // Defaults 出厂默认（08 §三 settings 键集合）。
 func Defaults() map[string]any {
 	return map[string]any{
-		"theme": "system", "colorPick": true, "spectrum": "on", "motion": true, "zebra": true,
+		"theme": "system", "colorPick": true, "spectrum": "on", "motion": true, "zebra": true, "dockEnabled": true,
 		"defaultMode": "order", "autoPlay": false, "closeBehavior": "hide", "sleepAction": "pause",
 		"volume": 100, "buffer": 512, "gapless": true, "bitPerfect": true, "linuxStatusNotifier": true,
 	}

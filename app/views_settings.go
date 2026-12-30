@@ -214,7 +214,7 @@ func settingsNav(st *state) core.Node {
 	}
 }
 
-// settingsBody 是右侧可滚动设置区（外观组 5 行）。
+// settingsBody 是右侧可滚动设置区。
 func settingsBody(st *state) core.Node {
 	return core.View{
 		TestID: "setBodyWrap",
@@ -252,7 +252,7 @@ func groupCol(title string, rows ...core.Node) core.Node {
 	}, rows...)}
 }
 
-// settingsAppearance 外观组（主题/取色/频谱/交替行/动效）。
+// settingsAppearance 外观组（主题/取色/频谱/交替行/动效/支持磁吸）。
 func settingsAppearance(st *state) core.Node {
 	return groupCol("外观",
 		settingsRow("主题", "浅色 / 深色 / 跟随系统（R13 ①）", false,
@@ -267,8 +267,18 @@ func settingsAppearance(st *state) core.Node {
 			})),
 		settingsRow("交替行纹", "列表偶数行加底纹（§3.2）", false,
 			toggleSwitch("swZebra", func() bool { return st.zebra.Get() }, func() { v := !st.zebra.GetUntracked(); st.zebra.Set(v); st.setSvc.Set("zebra", v); st.refreshQueue() })),
-		settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", true,
+		settingsRow("动效", "关闭后：频谱停帧、LED 直切、无 marquee", false,
 			toggleSwitch("swMotion", func() bool { return st.setSvc.Bool("motion", true) }, func() { st.setSvc.Set("motion", !st.setSvc.Bool("motion", true)) })),
+		settingsRow("支持磁吸", "开启后可磁吸；关闭后磁吸/分离按钮隐藏且停用磁吸", true,
+			toggleSwitch("swDockEnabled", func() bool { return st.dockMagnetOnUI() }, func() {
+				v := !st.dockMagnetEnabled()
+				if st.dockEnabled != nil {
+					st.dockEnabled.Set(v)
+				}
+				if st.setSvc != nil {
+					_ = st.setSvc.Set("dockEnabled", v)
+				}
+			})),
 	)
 }
 

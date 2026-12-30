@@ -99,10 +99,13 @@ func TestDockRegions(t *testing.T) {
 		t.Fatalf("默认主窗应 420×660，得 %v×%v", w0, h0)
 	}
 
+	if findID(win, "btnDockNow") != nil {
+		t.Fatal("主界面磁吸按钮 btnDockNow 已移除，不应挂载")
+	}
 	pressNow := func() {
 		win.Resize(dockedWideW+40, 1000)
 		app.Settle()
-		win.Press("id:btnDockNow")
+		st.toggleDockRegion(regionNow)
 	}
 
 	// now 钮：全部磁吸 → 主窗加宽含歌词列 + 歌词独立窗隐藏。
@@ -375,7 +378,7 @@ func TestDockLayoutForms(t *testing.T) {
 	}
 }
 
-// 分离/组合切换时歌词窗零挪动（用户口径：歌词窗口不要有任何动作）。
+// 分离无关窗口与磁吸合并时歌词窗不被牵连挪动；点击分离歌词自身时按当前方向落到安全距离外。
 func TestDockLyricNoForcedMove(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -390,15 +393,16 @@ func TestDockLyricNoForcedMove(t *testing.T) {
 	if y1.X != y0.X || y1.Y != y0.Y {
 		t.Fatalf("分离列表时歌词窗被牵连移动：%+v → %+v", y0, y1)
 	}
-	// 全合并 → 拆歌词：歌词窗不得移动
+	// 全合并 → 拆歌词：按当前磁吸方向落到主窗外侧 25px（安全距离20+5）处
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "right"})
 	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
 	app.Settle()
-	y2 := st.currentFrame("lyric")
 	st.toggleDockRegion(regionLyric)
 	app.Settle()
 	y3 := st.currentFrame("lyric")
-	if y3.X != y2.X || y3.Y != y2.Y {
-		t.Fatalf("拆歌词时歌词窗被移动：%+v → %+v", y2, y3)
+	m3 := st.currentFrame("main")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || y3.X != m3.X+m3.Width+25 || y3.Y != m3.Y {
+		t.Fatalf("拆歌词后应落在主窗右侧 25px 安全间距处：lyric=%+v main=%+v", y3, m3)
 	}
 	// 全独立 → 点歌词钮成并排：歌词窗不得移动
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
@@ -439,8 +443,7 @@ func TestDockListSnapToLyric(t *testing.T) {
 	}
 }
 
-// 并排双窗分离钮 E2E（用户规则 2026-12-29）：d 态下 list/lyric 独立窗标题栏磁吸钮
-// 点击均拆回全独立；e 态点歌词钮吸列表成并排；主窗 btnDockNow d→a→e。
+// 并排双窗分离钮与磁吸合并 E2E；主界面无 btnDockNow 磁吸钮。
 func TestDockPairButtonsE2E(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -493,20 +496,8 @@ func TestDockPairButtonsE2E(t *testing.T) {
 		t.Fatalf("e 态点歌词钮应吸列表：%v", st.dockGroups.GetUntracked())
 	}
 
-	// 主窗 btnDockNow：d → a（全合并）→ e（全独立）
-	win.Resize(dockedWideW+40, 1000)
-	app.Settle()
-	win.Press("id:btnDockNow")
-	app.Settle()
-	if len(st.dockGroups.GetUntracked()) != 1 {
-		t.Fatalf("d 态主窗钮应全合并：%v", st.dockGroups.GetUntracked())
-	}
-	win.Resize(dockedWideW+40, 1000)
-	app.Settle()
-	win.Press("id:btnDockNow")
-	app.Settle()
-	if len(st.dockGroups.GetUntracked()) != 3 {
-		t.Fatalf("a 态主窗钮应全分离：%v", st.dockGroups.GetUntracked())
+	if findID(win, "btnDockNow") != nil {
+		t.Fatal("主界面磁吸按钮 btnDockNow 不应显示")
 	}
 }
 
@@ -547,7 +538,7 @@ func findID(s *nsgotest.Surface, id string) *nsgotest.View {
 	return nil
 }
 
-// 吸附纯函数（原型 SNAP=24 / OVERLAP=56 口径）。
+// 吸附纯函数（安全距离阈值 20 / OVERLAP=56 口径）。
 func TestComputeSnap(t *testing.T) {
 	m := desktop.WindowFrame{X: 100, Y: 100, Width: 420, Height: 660}
 	// 右缘外 20px、垂直重叠 520 → 命中 right
@@ -611,24 +602,23 @@ func TestDockDragSnap(t *testing.T) {
 	}
 }
 
-// 用户规则回归（2026-12-29 真机反馈）：
-// ① 分离摆位 90px 明显远离；② 拖列表窗不得带动歌词窗并入；
-// ③ 播放与列表不同组时，拖歌词到主窗边不得吸附。
+// 用户规则回归：① 点击分离落在当前磁吸方向安全距离外；② 拖列表吸主窗不牵连歌词；③ 上下与并排规则。
 func TestDockUserRules(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 
-	// ① 分离列表：列表窗位置保持初始（不重排），只显示。
-	lfBefore := st.currentFrame("list")
+	// ① 点击分离列表：落在主窗下方 25px（20+5）安全间距处，主窗顶不动。
+	mfBefore := st.currentFrame("main")
 	st.toggleDockRegion(regionList)
 	app.Settle()
 	lf := st.currentFrame("list")
-	if lf.X != lfBefore.X || lf.Y != lfBefore.Y {
-		t.Fatalf("分离列表窗位置应保持 %+v，得 %+v", lfBefore, lf)
+	mfAfter := st.currentFrame("main")
+	if lf.Y-(mfAfter.Y+mfAfter.Height) != 25 || lf.X != mfAfter.X || mfAfter.Y != mfBefore.Y {
+		t.Fatalf("分离列表应落在主窗下方 25px 处且主窗顶不动：前主窗 %+v 后主窗 %+v 列表 %+v", mfBefore, mfAfter, lf)
 	}
 
-	// ② 把列表窗拖到主窗下方 gap20 → 松手并入主窗，歌词窗不受牵连。
+	// ② 把列表窗拖到主窗下方 gap12（小于 20px 阈值）→ 松手并入主窗，歌词窗不受牵连。
 	mf := st.currentFrame("main")
-	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+20, false, nil)
+	dragWindowGesture(t, st, app, "list", mf.X, mf.Y+mf.Height+12, false, nil)
 	g := st.dockGroups.GetUntracked()
 	if !inMainGroup(g, regionList) {
 		t.Fatalf("列表拖近主窗松手应并入：%v", g)

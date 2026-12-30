@@ -117,6 +117,7 @@ type state struct {
 	segSizes       *core.Signal[map[string]core.Point] // 各区域段当前实际尺寸（now/list/lyric），合并保留高度不重置
 	mainExpandEdge string                              // applyDock 时主窗沿该边扩展位置补偿（用完清空）
 	listExpandEdge string                              // applyDock 时列表窗沿该边扩展位置补偿（用完清空）
+	detachPlaces   []dockDetachPlace                   // 点击分离后被拆窗的一次性安全距离落位请求（用完清空）
 	frames         map[string]desktop.WindowFrame      // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
 	watching       map[string]bool                     // 窗口拖拽跟踪态（左键按住 held / 按住期间已位移 moving）
 	lastSeen       map[string]desktop.WindowFrame      // 观察上一拍几何
@@ -130,6 +131,7 @@ type state struct {
 	setSvc       *settings.Service          // 设置读写（R13）
 	spectrumMode *core.Signal[string]       // 频谱：on/play/off（R13，控绘制）
 	zebra        *core.Signal[bool]         // 交替行纹（R13）
+	dockEnabled  *core.Signal[bool]         // 支持磁吸开关（外观设置）
 	setGroup     *core.Signal[string]
 	sleep        *sleep.Timer // 睡眠定时（R20）
 	folders      *core.Signal[[]storage.Folder]
@@ -182,6 +184,7 @@ func App(app *core.Scope, st *state) {
 	st.libView = core.NewSignal(app, "queue")
 	st.spectrumMode = core.NewSignal(app, "on")
 	st.zebra = core.NewSignal(app, true)
+	st.dockEnabled = core.NewSignal(app, true)
 	st.setGroup = core.NewSignal(app, "appearance")
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
@@ -262,6 +265,7 @@ func App(app *core.Scope, st *state) {
 		st.keys.UseCustom(hk)
 		st.spectrumMode.Set(st.setSvc.String("spectrum", "on"))
 		st.zebra.Set(st.setSvc.Bool("zebra", true))
+		st.dockEnabled.Set(st.setSvc.Bool("dockEnabled", true))
 		st.loadListSort() // R01 ②：列头排序跨启动保持（ui_state）
 		if fl, err := st.ls.Folders(); err == nil {
 			st.folders.Set(fl)
