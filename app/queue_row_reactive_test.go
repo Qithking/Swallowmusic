@@ -46,3 +46,13 @@ func TestQueueRowPlayingStyleFollowsCurrentTrack(t *testing.T) {
 		t.Fatalf("播放样式行数 = %d, want 1", count)
 	}
 }
+
+// 回归（2026-12-30）：列表行主标题为「歌曲名 - 艺人名」。
+func TestRowTitleSongThenArtist(t *testing.T) {
+	if got := rowTitle(fakeTrack{Title: "夜航", Artist: "陈屿"}); got != "夜航 - 陈屿" {
+		t.Fatalf("rowTitle = %q, want 夜航 - 陈屿", got)
+	}
+	if got := rowTitle(fakeTrack{Title: "夜航"}); got != "夜航" {
+		t.Fatalf("无艺人时应只显示歌曲名：%q", got)
+	}
+}

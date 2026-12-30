@@ -17,10 +17,11 @@ type fakeStream struct {
 	nextDec audio.Decoder
 	cleared int
 	closed  bool
+	playing bool
 }
 
-func (f *fakeStream) Play() error                                 { return nil }
-func (f *fakeStream) Pause()                                      {}
+func (f *fakeStream) Play() error                                 { f.playing = true; return nil }
+func (f *fakeStream) Pause()                                      { f.playing = false }
 func (f *fakeStream) Seek(d time.Duration) error                  { f.pos = d; return nil }
 func (f *fakeStream) Position() time.Duration                     { return f.pos }
 func (f *fakeStream) Ended() bool                                 { return false }

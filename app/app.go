@@ -15,6 +15,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -110,6 +111,7 @@ type state struct {
 	stream         streamSink                          // 流式播放（4-D.3；接口化便于 headless 注入假流）
 	streamTrackID  int64                               // 当前流对应曲目
 	preloadNextID  int64                               // Gapless 预取的下一曲 id（0 = 未预取）
+	posSavedAt     time.Time                           // 上次流进度落库时间（节流，R14/R19）
 	bitInfo        *core.Signal[string]                // 输出协商文案（R06 ①）
 	devList        *core.Signal[[]audio.Device]        // 输出设备列表（R07 ① 响应式）
 	coverData      []byte                              // 当前封面字节（R15）
@@ -288,13 +290,15 @@ func App(app *core.Scope, st *state) {
 		if st.ps.Len() == 0 {
 			st.seedDemo() // 空库：载入演示队列（对齐定稿 R02）
 		} else if st.setSvc.Bool("autoPlay", false) {
-			_ = st.ps.Play() // R19 启动自动播放（续播上次位置）
+			_ = st.ps.Play() // R19 启动自动续播（仅在设置开启时；进度恢复始终执行）
 		}
 		if dm := st.setSvc.String("defaultMode", "order"); dm != "order" && st.ps.Mode() == player.Order {
 			_ = st.ps.SetMode(player.Mode(dm)) // R04 默认模式（无历史时）
 		}
 		st.syncFromPlayer()
 	}
+	// R14/R19：退出时把流式播放的真实进度落库（播放中的周期落库见 tick）。
+	app.OnQuit(func(context.Context) { st.saveStreamPosition() })
 
 	// V4 兜底路径：NSGo purego 枚举（打包版实际用的就是这条）。
 	devs := audio.Devices(app)
@@ -540,6 +544,10 @@ func App(app *core.Scope, st *state) {
 						}
 					} else {
 						st.elapsed.Set(st.stream.Position())
+						// R14/R19：流模式内核进度不推进，周期（约 1s）把真实流进度回写落库。
+						if st.posSavedAt.IsZero() || time.Since(st.posSavedAt) >= time.Second {
+							st.saveStreamPosition()
+						}
 						st.ensureGaplessNext()
 					}
 				} else {
@@ -644,6 +652,7 @@ func setPlaying(st *state, on bool) {
 				_ = st.stream.Play()
 			}
 		} else {
+			st.saveStreamPosition() // 暂停前回写真实流位置，Pause 落库才是当前位置（R14/R19）
 			_ = st.ps.Pause()
 			if st.stream != nil {
 				st.stream.Pause()
@@ -1024,7 +1033,8 @@ func (st *state) syncFromPlayer() {
 			st.coverData = library.CoverBytes(t.Path)
 			st.cover.Set(st.coverData)
 			if t.ID != st.streamTrackID {
-				st.startStream(t) // 真实文件则起流出流（4-D.3）；Gapless 无缝切轨时流已在新曲，不重建
+				// 从内核记录的位置起流：启动续播恢复上次进度（R19），普通切歌位置为 0。
+				st.startStreamAt(t, st.ps.Position())
 			}
 		}
 	}
@@ -1682,6 +1692,15 @@ func seekTo(st *state, pos time.Duration) {
 	}
 	st.syncFromPlayer()
 	publishNowPlaying(st.scope, st)
+}
+
+// saveStreamPosition 把流式播放的真实进度回写内核并落库（R14/R19）。
+func (st *state) saveStreamPosition() {
+	if st.ps == nil || st.stream == nil {
+		return
+	}
+	_ = st.ps.Seek(st.stream.Position())
+	st.posSavedAt = time.Now()
 }
 
 // seekPos 当前真实播放位置：流式以输出帧为准（ps.Position 假时钟路径才推进）。

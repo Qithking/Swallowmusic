@@ -1317,6 +1317,14 @@ func listBody(cx *core.Scope, st *state) core.Node {
 	}
 }
 
+// rowTitle 是列表行主标题：歌曲名 + 艺人名（无艺人时只显示歌曲名）。
+func rowTitle(t fakeTrack) string {
+	if t.Artist == "" {
+		return t.Title
+	}
+	return fmt.Sprintf("%s - %s", t.Title, t.Artist)
+}
+
 // queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。
 // 行节点按曲目 id 复用（core.Each），所以所有随曲目/序号/播放态变化的内容都必须
 // 通过 item()/index() 与 StyleFunc/ContentFunc/Show 响应式读取，避免闭包捕获旧值。
@@ -1383,7 +1391,7 @@ func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.Text{
-				ContentFunc: func() string { t := item(); return fmt.Sprintf("%s - %s", t.Artist, t.Title) },
+				ContentFunc: func() string { return rowTitle(item()) },
 				StyleFunc: func() core.Style {
 					weight := core.FontWeightSemibold
 					if curFlag() {
