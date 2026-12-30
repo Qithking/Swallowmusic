@@ -72,8 +72,7 @@ func TestDockNormGroupsLyricNeedsList(t *testing.T) {
 	}
 }
 
-// 磁吸 E2E：默认播放+列表合并（660 高）；now 钮全部磁吸→主窗 720 宽含 lyric-column；
-// 再点→三区独立（list-root 窗 + 主窗缩 196 高）；dockGroups 落 ui_state。
+// 磁吸组合 E2E：默认播放+列表合并 660 高；全合并 720 宽含歌词列；全拆成三区独立并持久化 ui_state。
 func TestDockRegions(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -108,7 +107,7 @@ func TestDockRegions(t *testing.T) {
 		st.toggleDockRegion(regionNow)
 	}
 
-	// now 钮：全部磁吸 → 主窗加宽含歌词列 + 歌词独立窗隐藏。
+	// 全合并：主窗加宽含歌词列 + 歌词独立窗隐藏。
 	pressNow()
 	app.Settle()
 	if len(st.dockGroups.GetUntracked()) != 1 {
@@ -824,12 +823,12 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 		t.Fatalf("④ 并排组上下吸主窗应整组并入：%v", st.dockGroups.GetUntracked())
 	}
 
-	// now 钮全部磁吸仍成一组（按钮动作保持）
+	// 全量合并入口仍成一组（保留内部组合切换逻辑）
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 	st.toggleDockRegion(regionNow)
 	app.Settle()
 	if len(st.dockGroups.GetUntracked()) != 1 || findID(win, "lyric-column") == nil || findID(win, "list-dock-seg") == nil {
-		t.Fatalf("now 钮全部磁吸应成完整合并形态：%v", st.dockGroups.GetUntracked())
+		t.Fatalf("全量合并应成完整合并形态：%v", st.dockGroups.GetUntracked())
 	}
 }
 
