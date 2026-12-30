@@ -93,33 +93,34 @@ type state struct {
 	settings *desktop.Window
 	hotkv    *desktop.HotKey
 
-	ps            *player.Service                 // 播放内核（4-A.5 接线）
-	keys          *hotkey.Service                 // R16 快捷键映射服务
-	hkRecording   *core.Signal[string]            // 录制中的动作 id（空 = 未录制）
-	hkMsg         *core.Signal[string]            // 录制结果/冲突提示
-	searchRef     core.Ref                        // 快速搜索框（h13 聚焦）
-	setRootRef    core.Ref                        // 设置窗根（录制态 OnKeyDown 挂点）
-	ls            *library.Service                // 音乐库扫描
-	queue         *core.Signal[[]fakeTrack]       // 队列视图模型（真库曲目渲染）
-	lyricLines    *core.Signal[[]library.LRCLine] // 当前曲目歌词行（R10）
-	lyricTrackID  int64                           // 已加载歌词的曲目 id
-	stream        streamSink                      // 流式播放（4-D.3；接口化便于 headless 注入假流）
-	streamTrackID int64                           // 当前流对应曲目
-	preloadNextID int64                           // Gapless 预取的下一曲 id（0 = 未预取）
-	bitInfo       *core.Signal[string]            // 输出协商文案（R06 ①）
-	devList       *core.Signal[[]audio.Device]    // 输出设备列表（R07 ① 响应式）
-	coverData     []byte                          // 当前封面字节（R15）
-	coverTrackID  int64                           // 封面已读的曲目
-	lyricRef      core.Ref                        // 歌词滚动引用（跟随当前行）
-	libView       *core.Signal[string]            // 列表视图 queue/library/fav（R05）
-	dockGroups    *core.Signal[[][]string]        // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
-	dockEdges     *core.Signal[map[string]string] // 区域贴附方位（list/lyric → top/bottom/left/right，ui_state 持久化）
-	listSize      *core.Signal[core.Point]        // 列表窗当前宽高（组合切换重置规范值，手动拖边缩放保留）
-	lyricSize     *core.Signal[core.Point]        // 歌词窗当前宽高（独立窗手动拖边缩放跟随）
-	frames        map[string]desktop.WindowFrame  // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
-	watching      map[string]bool                 // 窗口拖拽跟踪态（左键按住 held / 按住期间已位移 moving）
-	lastSeen      map[string]desktop.WindowFrame  // 观察上一拍几何
-	dragKey       string                          // 兼容保留（接管拖拽已废）
+	ps             *player.Service                     // 播放内核（4-A.5 接线）
+	keys           *hotkey.Service                     // R16 快捷键映射服务
+	hkRecording    *core.Signal[string]                // 录制中的动作 id（空 = 未录制）
+	hkMsg          *core.Signal[string]                // 录制结果/冲突提示
+	searchRef      core.Ref                            // 快速搜索框（h13 聚焦）
+	setRootRef     core.Ref                            // 设置窗根（录制态 OnKeyDown 挂点）
+	ls             *library.Service                    // 音乐库扫描
+	queue          *core.Signal[[]fakeTrack]           // 队列视图模型（真库曲目渲染）
+	lyricLines     *core.Signal[[]library.LRCLine]     // 当前曲目歌词行（R10）
+	lyricTrackID   int64                               // 已加载歌词的曲目 id
+	stream         streamSink                          // 流式播放（4-D.3；接口化便于 headless 注入假流）
+	streamTrackID  int64                               // 当前流对应曲目
+	preloadNextID  int64                               // Gapless 预取的下一曲 id（0 = 未预取）
+	bitInfo        *core.Signal[string]                // 输出协商文案（R06 ①）
+	devList        *core.Signal[[]audio.Device]        // 输出设备列表（R07 ① 响应式）
+	coverData      []byte                              // 当前封面字节（R15）
+	coverTrackID   int64                               // 封面已读的曲目
+	lyricRef       core.Ref                            // 歌词滚动引用（跟随当前行）
+	libView        *core.Signal[string]                // 列表视图 queue/library/fav（R05）
+	dockGroups     *core.Signal[[][]string]            // 四区域磁吸组合（03 #10/#16，ui_state 持久化）
+	dockEdges      *core.Signal[map[string]string]     // 区域贴附方位（list/lyric → top/bottom/left/right，ui_state 持久化）
+	segSizes       *core.Signal[map[string]core.Point] // 各区域段当前实际尺寸（now/list/lyric），合并保留高度不重置
+	mainExpandEdge string                              // applyDock 时主窗沿该边扩展位置补偿（用完清空）
+	listExpandEdge string                              // applyDock 时列表窗沿该边扩展位置补偿（用完清空）
+	frames         map[string]desktop.WindowFrame      // 窗口几何事实源（拖拽/吸附用，headless Frame() 不可靠）
+	watching       map[string]bool                     // 窗口拖拽跟踪态（左键按住 held / 按住期间已位移 moving）
+	lastSeen       map[string]desktop.WindowFrame      // 观察上一拍几何
+	dragKey        string                              // 兼容保留（接管拖拽已废）
 
 	selID        *core.Signal[string]       // 列表选中行 id（工具条动作目标，R05）
 	sort         *core.Signal[storage.Sort] // 列头排序（R01 ②，ui_state 持久化）
@@ -185,8 +186,14 @@ func App(app *core.Scope, st *state) {
 	st.folders = core.NewSignalFunc(app, []storage.Folder(nil), func(a, b []storage.Folder) bool { return len(a) == len(b) })
 	st.lyricOpen = core.NewSignal(app, false) // 初始只显示主窗+列表合并，歌词窗不显示
 	st.listOpen = core.NewSignal(app, true)
-	st.listSize = core.NewSignal(app, core.Point{X: mainW, Y: soloListH})
-	st.lyricSize = core.NewSignal(app, core.Point{X: lyricW, Y: lyricH})
+	st.segSizes = core.NewSignalFunc(app, defaultSegSizes(), func(a, b map[string]core.Point) bool {
+		for _, k := range []string{regionNow, regionList, regionLyric} {
+			if a[k] != b[k] {
+				return false
+			}
+		}
+		return true
+	})
 	st.seamListHover = core.NewSignal(app, false)
 	st.seamLyricHover = core.NewSignal(app, false)
 	st.dropped = core.NewSignalFunc(app, []string(nil), slices.Equal[[]string])
@@ -654,12 +661,9 @@ func toggleLyric(cx *core.Scope, st *state) {
 	st.applyDock()
 }
 
-// setListOpen 列表显隐（F2）：只改列表显隐，不主动磁吸；歌词不得脱离可见列表裸贴主窗（03 #21）。
+// setListOpen 列表显隐（F2）：只改列表显隐，组合守卫统一由 applyDock 处理。
 func (st *state) setListOpen(open bool) {
-	if !open && inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		st.lyricOpen.Set(true)
-		st.detachRegion(regionLyric)
-	} else if st.listOpen.GetUntracked() == open {
+	if st.listOpen.GetUntracked() == open {
 		return
 	}
 	st.listOpen.Set(open)

@@ -46,20 +46,14 @@ func TestDockNormGroups(t *testing.T) {
 	}
 }
 
-// 磁吸规则修正（2026-12-29 用户口径）：歌词只吸附「列表」——
-// lyric 与 now 同组而 list 不在该组 = 非法，归一时把 lyric 摘出为独立组；
-// [list,lyric] 并排组合合法且统一规范为左列表右歌词的稳定序。
+// 2026-12-30 新口径（03 #25）：允许歌词单独与主窗上下磁吸，[now,lyric] 合法且列表不牵连。
 func TestDockNormGroupsLyricNeedsList(t *testing.T) {
-	// 非法：now+lyric 一组、list 独立 → lyric 摘出
 	g := normGroups([][]string{{regionNow, regionLyric}, {regionList}})
-	if inMainGroup(g, regionLyric) {
-		t.Fatalf("lyric 不得脱离 list 单独并入 now 组：%v", g)
+	if !inMainGroup(g, regionLyric) {
+		t.Fatalf("歌词允许单独留在 now 组（上下磁吸）：%v", g)
 	}
-	if !inMainGroup(g, regionNow) || groupOf(g, regionList) == 0 && len(g[0]) > 1 {
-		t.Fatalf("now/list 归属应保持：%v", g)
-	}
-	if groupOf(g, regionLyric) < 0 {
-		t.Fatalf("lyric 不得丢失：%v", g)
+	if !inMainGroup(g, regionNow) || groupOf(g, regionList) <= 0 {
+		t.Fatalf("列表应保持独立不牵连：%v", g)
 	}
 	// 合法并排：[now] + [list,lyric]
 	p := normGroups([][]string{{regionNow}, {regionList, regionLyric}})
@@ -105,8 +99,14 @@ func TestDockRegions(t *testing.T) {
 		t.Fatalf("默认主窗应 420×660，得 %v×%v", w0, h0)
 	}
 
+	pressNow := func() {
+		win.Resize(dockedWideW+40, 1000)
+		app.Settle()
+		win.Press("id:btnDockNow")
+	}
+
 	// now 钮：全部磁吸 → 主窗加宽含歌词列 + 歌词独立窗隐藏。
-	win.Press("id:btnDockNow")
+	pressNow()
 	app.Settle()
 	if len(st.dockGroups.GetUntracked()) != 1 {
 		t.Fatalf("应合并为一组：%v", st.dockGroups.GetUntracked())
@@ -120,7 +120,7 @@ func TestDockRegions(t *testing.T) {
 	// 合并态歌词独立窗应隐藏（lyricOpen 在 toggle 中控制）。
 
 	// 再点：全部独立 → 主窗只剩播放区（420×196），list-root 独立窗可见。
-	win.Press("id:btnDockNow")
+	pressNow()
 	app.Settle()
 	if n := len(st.dockGroups.GetUntracked()); n != 3 {
 		t.Fatalf("全部独立应为 3 组，得 %d：%v", n, st.dockGroups.GetUntracked())
@@ -240,23 +240,23 @@ func TestDockSnapRulesDrag(t *testing.T) {
 	if len(st.dockGroups.GetUntracked()) != 1 {
 		t.Fatalf("并排组拖歌词近主窗应整组并入：%v", st.dockGroups.GetUntracked())
 	}
-	// 全独立：歌词拖到主窗边 → 不得吸（列表不在主窗）
+	// 主窗单独与歌词：全独立歌词拖到主窗右侧（左右磁吸）→ 不得吸
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 	app.Settle()
 	mf = st.currentFrame("main")
 	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
 	st.snapRelease("lyric")
 	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatal("now/list 分离时歌词不得单独吸主窗")
+		t.Fatal("主窗单独与歌词时不支持左右磁吸，歌词贴右侧不得吸")
 	}
-	// 默认态（列表在主窗）：歌词拖到主窗边 → 吸主窗成 a 态
+	// 默认态（列表在主窗）：歌词拖到主窗下方 → 上下吸主窗
 	st.setGroups(defaultGroups())
 	app.Settle()
 	mf = st.currentFrame("main")
-	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: lyricW, Height: lyricH}
 	st.snapRelease("lyric")
 	if len(st.dockGroups.GetUntracked()) != 1 || !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("列表在主窗时歌词应吸主窗：%v", st.dockGroups.GetUntracked())
+		t.Fatalf("列表在主窗时歌词贴主窗下方应吸主窗：%v", st.dockGroups.GetUntracked())
 	}
 }
 
@@ -294,13 +294,13 @@ func TestDockButtonMatrix(t *testing.T) {
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || inLyricListGroup(st.dockGroups.GetUntracked()) {
 		t.Fatalf("全独立点列表钮应并入主窗：%v", st.dockGroups.GetUntracked())
 	}
-	// 全合并 → 点列表分离钮 → 拆出列表（歌词随之回独立）
+	// 全合并（歌词左右列）→ 点列表分离钮 → 列表拆出；左右磁吸不能单独存在，歌词也拆出不再单独留主窗（用户 2026-12-30 新口径覆盖旧规则 1）
 	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
 	app.Settle()
 	st.toggleDockRegion(regionList)
 	app.Settle()
 	if inMainGroup(st.dockGroups.GetUntracked(), regionList) || inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("全合并拆列表后 list/lyric 均不应留主窗：%v", st.dockGroups.GetUntracked())
+		t.Fatalf("全合并拆列表后左右磁吸的歌词不应单独留主窗：%v", st.dockGroups.GetUntracked())
 	}
 	// 全合并 → 点歌词分离钮 → 歌词独立、播放+列表保留
 	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
@@ -336,18 +336,18 @@ func TestDockLayoutForms(t *testing.T) {
 		t.Fatalf("全独立主窗应 420×196，得 %v×%v", mf.Width, mf.Height)
 	}
 	lf := st.currentFrame("list")
-	if lf.Width != mainW || lf.Height != soloListH {
-		t.Fatalf("全独立列表窗应 420×520，得 %v×%v", lf.Width, lf.Height)
+	if lf.Width != mainW || lf.Height != mainH-soloNowH {
+		t.Fatalf("全独立列表窗高应保持主窗内段高 %d 不重置，得 %v×%v", mainH-soloNowH, lf.Width, lf.Height)
 	}
 	if lf.X != lf0.X || lf.Y != lf0.Y {
 		t.Fatalf("全独立列表窗位置应保持初始 %+v，得 %+v", lf0, lf)
 	}
-	// d 并排：列表窗加宽 720、位置不变；歌词窗隐藏（frames 记录不变）
+	// d 并排：总宽加歌词宽（720），高度保持列表原高不重置，位置不变
 	st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
 	app.Settle()
 	lf = st.currentFrame("list")
-	if lf.Width != dockedWideW || lf.Height != soloListH {
-		t.Fatalf("并排列表窗应 720×520，得 %v×%v", lf.Width, lf.Height)
+	if lf.Width != dockedWideW || lf.Height != mainH-soloNowH {
+		t.Fatalf("并排列表窗应为 720×(原列表高)，得 %v×%v", lf.Width, lf.Height)
 	}
 	if lf.X != lf0.X || lf.Y != lf0.Y {
 		t.Fatalf("e↔d 切换列表窗位置应零挪动：%+v → %+v", lf0, lf)
@@ -494,11 +494,15 @@ func TestDockPairButtonsE2E(t *testing.T) {
 	}
 
 	// 主窗 btnDockNow：d → a（全合并）→ e（全独立）
+	win.Resize(dockedWideW+40, 1000)
+	app.Settle()
 	win.Press("id:btnDockNow")
 	app.Settle()
 	if len(st.dockGroups.GetUntracked()) != 1 {
 		t.Fatalf("d 态主窗钮应全合并：%v", st.dockGroups.GetUntracked())
 	}
+	win.Resize(dockedWideW+40, 1000)
+	app.Settle()
 	win.Press("id:btnDockNow")
 	app.Settle()
 	if len(st.dockGroups.GetUntracked()) != 3 {
@@ -581,28 +585,28 @@ func TestDockDragSnap(t *testing.T) {
 	app.Settle()
 	mf := st.currentFrame("main")
 
-	// 拖歌词贴主窗右缘 gap=20：拖动及停顿过程不得判定，松手后并入
-	dragWindowGesture(t, st, app, "lyric", mf.X+mf.Width+20, mf.Y+10, true, func() {
+	// 主窗只接受上下：拖歌词贴主窗下缘 gap=20，拖动及停顿过程不得判定，松手后上下磁吸并入
+	dragWindowGesture(t, st, app, "lyric", mf.X, mf.Y+mf.Height+20, true, func() {
 		if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
 			t.Fatal("移动/停顿过程中不得判定（释放才判，用户口径）")
 		}
 	})
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("拖近松手应磁吸并入：%v", st.dockGroups.GetUntracked())
+		t.Fatalf("拖歌词近主窗下缘松手应磁吸并入：%v", st.dockGroups.GetUntracked())
 	}
-	if w0, _ := rootSize(win); w0 != dockedWideW {
-		t.Fatalf("并入后主窗应 720 宽，得 %v", w0)
+	if w0, _ := rootSize(win); w0 != mainW {
+		t.Fatalf("上下磁吸主窗宽应保持原宽 %d，得 %v", mainW, w0)
 	}
 
-	// 反例：拆回独立后向右远离拖 → 松手不并入，保持释放位置
+	// 反例：拆回独立后向右远离拖（超出水平重叠范围）→ 松手不并入，保持释放位置
 	st.toggleDockRegion(regionLyric)
 	app.Settle()
 	beforeX := st.watchFrame("lyric").X
-	dragWindowGesture(t, st, app, "lyric", beforeX+320, st.watchFrame("lyric").Y, false, nil)
+	dragWindowGesture(t, st, app, "lyric", beforeX+700, st.watchFrame("lyric").Y, false, nil)
 	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
 		t.Fatal("向右远离拖拽不应并入")
 	}
-	if nf := st.currentFrame("lyric"); nf.X < beforeX+250 {
+	if nf := st.currentFrame("lyric"); nf.X < beforeX+600 {
 		t.Fatalf("远离拖后应停在释放位：beforeX=%v got %+v", beforeX, nf)
 	}
 }
@@ -633,30 +637,36 @@ func TestDockUserRules(t *testing.T) {
 		t.Fatalf("列表并入不得带动歌词并入：%v", g)
 	}
 
-	// ③ 播放+列表同主窗、歌词独立：拖歌词近主窗 → 允许并主窗成全合并（②）。
+	// ③ 播放+列表同主窗、歌词独立：歌词拖主窗下方上下磁吸并入。
 	st.setGroups(defaultGroups())
 	st.lyricOpen.Set(true)
 	st.applyDock()
 	app.Settle()
 	mf2 := st.currentFrame("main")
-	// 列表已在主窗：歌词贴主窗右侧（保持原方向）
-	dragWindowGesture(t, st, app, "lyric", mf2.X+mf2.Width+15, mf2.Y+10, false, nil)
+	dragWindowGesture(t, st, app, "lyric", mf2.X, mf2.Y+mf2.Height+15, false, nil)
 	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("播放+列表同组时歌词拖近应可并入主窗：%v", st.dockGroups.GetUntracked())
+		t.Fatalf("歌词拖主窗下方应可上下磁吸并入：%v", st.dockGroups.GetUntracked())
 	}
 
-	// ③b 全独立：歌词拖到主窗边不得吸附；拖到列表窗边吸附成并排组（③）。
+	// ③b 全独立（新规则）：歌词可单独上下吸主窗且列表不动；再拆回后拖列表右侧成并排组。
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 	st.lyricOpen.Set(true)
 	st.applyDock()
 	app.Settle()
 	mf3 := st.currentFrame("main")
+	lfBefore3 := st.currentFrame("list")
 	dragWindowGesture(t, st, app, "lyric", mf3.X, mf3.Y-lyricH-10, false, nil)
 	g = st.dockGroups.GetUntracked()
-	if inMainGroup(g, regionLyric) || inLyricListGroup(g) {
-		t.Fatalf("全独立时歌词不得单独吸主窗：%v", g)
+	if !inMainGroup(g, regionLyric) || inMainGroup(g, regionList) || st.edgeOf(regionLyric) != "top" {
+		t.Fatalf("全独立时歌词应可单独贴主窗上方磁吸且列表不牵连：g=%v edge=%s", g, st.edgeOf(regionLyric))
 	}
-	// 歌词拖到独立列表窗右侧 → 成并排组（列表窗接受 4 方向）
+	if lfAfter := st.currentFrame("list"); lfAfter.X != lfBefore3.X || lfAfter.Y != lfBefore3.Y {
+		t.Fatalf("歌词单独吸主窗时列表窗位置不得改变：%+v → %+v", lfBefore3, lfAfter)
+	}
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
 	lf3 := st.currentFrame("list")
 	dragWindowGesture(t, st, app, "lyric", lf3.X+lf3.Width+10, lf3.Y+10, false, nil)
 	if !inLyricListGroup(st.dockGroups.GetUntracked()) {
@@ -723,10 +733,7 @@ func TestDockSeamPosition(t *testing.T) {
 	}
 }
 
-// 磁吸白名单（用户 2026-12-29 口径 03 #21）：只支持
-// ①主+列（b）②主+列+歌（a）③列+歌并排（d）④(列+歌)整组吸主窗（d→a）；
-// 严禁出现「主窗只有播放、歌词右列裸贴」（无可见列表的主+歌）；
-// 歌词显隐开关只改显隐，绝不擅自触发磁吸。
+// 03 #25（2026-12-30）：歌词可单独与主窗上下磁吸、列表不受牵连、主窗只接受上下、歌词开关只改显隐。
 func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	st := &state{dataDir: t.TempDir()}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -734,27 +741,7 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	win := app.Surface("index:0")
 	app.Settle()
 
-	assertLegal := func(tag string) {
-		app.Settle()
-		if findID(win, "lyric-column") == nil {
-			return
-		}
-		if findID(win, "list-dock-seg") == nil || !st.listOpen.GetUntracked() {
-			t.Fatalf("%s：歌词右列不得脱离可见列表裸贴主窗", tag)
-		}
-		if w, h := rootSize(win); w != dockedWideW || h != mainH {
-			t.Fatalf("%s：歌词并入主窗应为完整三合一 720×660，得 %v×%v", tag, w, h)
-		}
-	}
-	assertFullA := func(tag string) {
-		assertLegal(tag)
-		g := st.dockGroups.GetUntracked()
-		if len(g) != 1 || findID(win, "lyric-column") == nil || findID(win, "list-dock-seg") == nil {
-			t.Fatalf("%s：应为完整 ② 全合并形态：g=%v", tag, g)
-		}
-	}
-
-	// 复现截图根因①：收起列表后开歌词 → 只显示独立歌词窗，不吸进主窗、无裸贴
+	// 收起列表后开歌词：只显示独立歌词窗，不自动磁吸
 	st.setGroups(defaultGroups())
 	st.lyricOpen.Set(false)
 	st.setListOpen(true)
@@ -762,102 +749,98 @@ func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
 	st.setListOpen(false)
 	app.Settle()
 	toggleLyric(st.scope, st)
-	assertLegal("收起列表后开歌词")
+	app.Settle()
 	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
 		t.Fatalf("歌词开关只显示歌词，不得触发磁吸并入主窗：%v", st.dockGroups.GetUntracked())
 	}
-	st.setListOpen(true)
-	assertLegal("展开列表后歌词仍独立")
+	if findID(win, "lyric-column") != nil {
+		t.Fatal("独立歌词窗显示时主窗不应有歌词段")
+	}
 
-	// 歌词开关关：a 态点关 → 拆出并隐藏，回到 b（主+列表），再开 → 独立窗显示不擅自吸回
+	// 歌词单独贴主窗下方磁吸（列表收起 listOpen=false 也不强制展开、列表不被拉进主窗）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
 	st.listOpen.Set(true)
 	st.lyricOpen.Set(true)
-	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
-	assertFullA("setGroups a")
-	toggleLyric(st.scope, st)
-	assertLegal("a 态关歌词")
-	g := st.dockGroups.GetUntracked()
-	if inMainGroup(g, regionLyric) || findID(win, "lyric-column") != nil || st.lyricOpen.GetUntracked() {
-		t.Fatalf("关歌词后不得残留主窗歌词右列：g=%v lyricOpen=%v", g, st.lyricOpen.GetUntracked())
-	}
-	if findID(win, "list-dock-seg") == nil || !inMainGroup(g, regionList) {
-		t.Fatalf("关歌词后应保留列表磁吸 b：%v", g)
-	}
-	toggleLyric(st.scope, st)
-	assertLegal("b 态再开歌词")
-	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("再开歌词只显示独立窗，不得自动磁吸：%v", st.dockGroups.GetUntracked())
-	}
-
-	// 全合并态收起列表 → 歌词回独立小窗（继续显示、不裸贴主窗），主窗纯播放 182 高
-	st.lyricOpen.Set(true)
-	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
-	assertFullA("再入 a")
+	st.applyDock()
+	app.Settle()
 	st.setListOpen(false)
-	assertLegal("a 态收起列表")
-	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatal("收起列表后歌词不得留在主窗裸贴")
-	}
-	if _, h := rootSize(win); h != soloNowH {
-		t.Fatalf("收起列表主窗应 %v 高，得 %v", soloNowH, h)
-	}
-
-	// 绕过 setListOpen 直接把列表标记关掉，再设 a 组 → setGroups 守卫强制展开列表
-	st.listOpen.Set(false)
-	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
-	assertFullA("setGroups 守卫补列表展开")
-
-	// now 钮在列表收起态做全部磁吸 → 完整 a
-	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
-	st.listOpen.Set(false)
-	st.toggleDockRegion(regionNow)
-	assertFullA("now 钮全部磁吸")
-
-	// b 态点歌词磁吸钮 → 磁吸成完整 a（不得无响应）
-	st.setGroups(defaultGroups())
-	st.lyricOpen.Set(false)
 	app.Settle()
-	st.toggleDockRegion(regionLyric)
-	assertFullA("b 态点歌词磁吸钮")
-
-	// 收起列表后拖拽歌词吸主窗 → 同样补全列表展开成完整 a
-	st.setGroups(defaultGroups())
-	st.listOpen.Set(true)
-	app.Settle()
-	st.listOpen.Set(false)
 	mf := st.currentFrame("main")
-	// 列表已在主窗：歌词贴主窗右侧
-	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
-	st.snapRelease("lyric")
-	assertFullA("拖歌词吸主窗补列表展开")
+	lfBefore := st.currentFrame("list")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: lyricW, Height: lyricH}
+	if !st.snapRelease("lyric") {
+		t.Fatal("歌词单独贴主窗下方应可磁吸")
+	}
+	app.Settle()
+	g := st.dockGroups.GetUntracked()
+	if !inMainGroup(g, regionLyric) || inMainGroup(g, regionList) {
+		t.Fatalf("歌词应单独入主窗、列表保持原组：%v", g)
+	}
+	if st.listOpen.GetUntracked() {
+		t.Fatal("歌词单独吸主窗不得强制展开列表 listOpen")
+	}
+	if lf := st.currentFrame("list"); lf.X != lfBefore.X || lf.Y != lfBefore.Y {
+		t.Fatalf("歌词单独吸主窗时列表窗位置不得变：%+v → %+v", lfBefore, lf)
+	}
+	if findID(win, "lyric-column") == nil || findID(win, "list-dock-seg") != nil {
+		t.Fatalf("列表收起时主窗应只显示标题栏+播放+歌词段：listSeg=%v", findID(win, "list-dock-seg") != nil)
+	}
 
-	// ① 主+列：拖列表近主窗 → b；③ 列表+歌词并排 → d；④ (列+歌)整组吸主窗 → a
-	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	// 展开/收起独立列表显隐不拆动主窗内单独磁吸的歌词
+	st.setListOpen(true)
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || findID(win, "lyric-column") == nil {
+		t.Fatalf("展开独立列表后歌词应仍在主窗：%v", st.dockGroups.GetUntracked())
+	}
+	st.setListOpen(false)
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("收起列表不得拆走主窗内单独磁吸的歌词")
+	}
+
+	// 歌词开关关：拆出并隐藏；再开只显示独立窗不自动吸回
+	toggleLyric(st.scope, st)
+	app.Settle()
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || st.lyricOpen.GetUntracked() || findID(win, "lyric-column") != nil {
+		t.Fatal("关歌词应拆出并隐藏、不残留主窗歌词段")
+	}
+	toggleLyric(st.scope, st)
+	app.Settle()
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatal("再开歌词只显示独立窗，不得自动磁吸")
+	}
+
+	// 主窗单独与歌词只支持上下：歌词贴主窗右侧不吸
 	st.listOpen.Set(true)
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.lyricOpen.Set(true)
+	st.applyDock()
 	app.Settle()
 	mf = st.currentFrame("main")
-	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: mainW, Height: soloListH}
-	st.snapRelease("list")
-	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
-		t.Fatalf("① 列表吸主窗应为 b：%v", st.dockGroups.GetUntracked())
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	if st.snapRelease("lyric") {
+		t.Fatal("主窗单独与歌词只支持上下磁吸，歌词贴主窗右侧不应吸")
 	}
-	assertLegal("① 主+列")
 
-	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
-	st.listOpen.Set(true)
-	app.Settle()
+	// ③ 列表+歌词并排 → d；④ 并排组整组上下吸主窗 → 并入主窗
 	st.toggleDockRegion(regionLyric)
 	g = st.dockGroups.GetUntracked()
 	if !inLyricListGroup(g) || inMainGroup(g, regionLyric) {
 		t.Fatalf("③ 列表+歌词应成并排组：%v", g)
 	}
-	assertLegal("③ 列表+歌词")
-
 	mf = st.currentFrame("main")
-	// 并排组整组吸主窗只接受上下：拖到主窗下方
 	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: dockedWideW, Height: soloListH}
-	st.snapRelease("list")
-	assertFullA("④ 并排组整组吸主窗")
+	if !st.snapRelease("list") || !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("④ 并排组上下吸主窗应整组并入：%v", st.dockGroups.GetUntracked())
+	}
+
+	// now 钮全部磁吸仍成一组（按钮动作保持）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.toggleDockRegion(regionNow)
+	app.Settle()
+	if len(st.dockGroups.GetUntracked()) != 1 || findID(win, "lyric-column") == nil || findID(win, "list-dock-seg") == nil {
+		t.Fatalf("now 钮全部磁吸应成完整合并形态：%v", st.dockGroups.GetUntracked())
+	}
 }
 
 func surfaceOf(app *nsgotest.App, testID string) *nsgotest.Surface {
@@ -878,16 +861,34 @@ func TestDockEdgesWhitelistAndPersistence(t *testing.T) {
 	if got := st.edgeOf(regionList); got != "bottom" {
 		t.Fatalf("默认 list 方位应为 bottom，得 %s", got)
 	}
-	for _, e := range []string{"left", "right", "bad"} {
+	// 方位存取只校验方位字符串合法性（四方向均为合法布局值）；左右能否存在由吸附判定与自动分离守卫负责
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	for _, e := range []string{"top", "bottom", "left", "right"} {
 		st.setEdge(regionList, e)
-		if got := st.edgeOf(regionList); got != "bottom" {
-			t.Fatalf("list 方位不允许 %s，得 %s", e, got)
+		if got := st.edgeOf(regionList); got != e {
+			t.Fatalf("list 合法方位 %s 应可存储，得 %s", e, got)
 		}
+	}
+	st.setEdge(regionList, "bottom")
+	st.setEdge(regionList, "bad")
+	if got := st.edgeOf(regionList); got != "bottom" {
+		t.Fatalf("非法方位 bad 不应写入，list 应保持 bottom，得 %s", got)
 	}
 	st.setEdge(regionList, "top")
 	if got := st.edgeOf(regionList); got != "top" {
 		t.Fatalf("list 应可设 top，得 %s", got)
 	}
+	// 主窗非单独（已并入歌词）：list 也可左右贴主窗
+	st.setGroups([][]string{{regionNow, regionLyric}, {regionList}})
+	for _, e := range []string{"left", "right"} {
+		st.setEdge(regionList, e)
+		if got := st.edgeOf(regionList); got != e {
+			t.Fatalf("主窗非单独时 list 方位应允许 %s，得 %s", e, got)
+		}
+	}
+	// 恢复主窗单独验证持久化恢复与脏数据回落
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.setEdge(regionList, "top")
 	for _, e := range []string{"top", "bottom", "left", "right"} {
 		st.setEdge(regionLyric, e)
 		if got := st.edgeOf(regionLyric); got != e {
@@ -900,7 +901,7 @@ func TestDockEdgesWhitelistAndPersistence(t *testing.T) {
 		t.Fatalf("loadDock 应恢复持久化方位：list=%s lyric=%s", st.edgeOf(regionList), st.edgeOf(regionLyric))
 	}
 
-	_ = storage.NewUiStateRepo(db).Set("dockEdges", map[string]string{"list": "left", "lyric": "bad", "extra": "top"})
+	_ = storage.NewUiStateRepo(db).Set("dockEdges", map[string]string{"list": "bad", "lyric": "bad", "extra": "top"})
 	st.loadDock()
 	if st.edgeOf(regionList) != "bottom" || st.edgeOf(regionLyric) != "right" {
 		t.Fatalf("脏数据应回落默认方位：list=%s lyric=%s", st.edgeOf(regionList), st.edgeOf(regionLyric))
@@ -928,6 +929,9 @@ func TestDockFourDirectionLayout(t *testing.T) {
 		{"bottom", "top", 420, 1180, 0, 0, 420, 520},
 		{"top", "right", 720, 660, 420, 0, 300, 660},
 	} {
+		st.setSegSizeOnly(regionNow, core.Point{X: mainW, Y: soloNowH - titleBarH})
+		st.setSegSizeOnly(regionList, core.Point{X: mainW, Y: mainH - soloNowH})
+		st.setSegSizeOnly(regionLyric, core.Point{X: lyricW, Y: lyricH})
 		st.dockEdges.Set(map[string]string{regionList: tc.le, regionLyric: tc.ye})
 		st.setGroups([][]string{{regionNow, regionList, regionLyric}})
 		st.applyDock()
@@ -961,8 +965,7 @@ func TestDockFourDirectionLayout(t *testing.T) {
 		{"bottom", 420, 1040, 0, 0, 0, 520},
 	} {
 		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: tc.ye})
-		lw, lh, _ := joinSize(core.Points(mainW), core.Points(soloListH), core.Points(lyricW), core.Points(lyricH), tc.ye)
-		st.listSize.Set(core.Point{X: lw, Y: lh})
+		st.setSegSizeOnly(regionList, core.Point{X: mainW, Y: soloListH})
 		st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
 		st.applyDock()
 		app.Settle()
@@ -1017,6 +1020,9 @@ func TestDockFourDirectionSnapRules(t *testing.T) {
 
 	listToLyric := func(dx, dy core.Points, wantLyricEdge string, wantW, wantH core.Points) {
 		resetSolo()
+		// 歌词宿主移离主窗吸附带：避免前置步骤上移主窗后测试坐标同时压入主窗左右边界
+		mfHost := st.currentFrame("main")
+		st.markAppMove("lyric", desktop.WindowFrame{X: mfHost.X + 2000, Y: mfHost.Y + 600, Width: lyricW, Height: lyricH})
 		yf := st.currentFrame("lyric")
 		st.frames["list"] = desktop.WindowFrame{Move: true, X: yf.X + dx, Y: yf.Y + dy, Width: mainW, Height: soloListH}
 		if !st.snapRelease("list") {
@@ -1108,8 +1114,7 @@ func TestDockSeamAboveNeighborStackOrder(t *testing.T) {
 
 	for _, yEdge := range []string{"left", "top", "right"} {
 		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: yEdge})
-		lw, lh, _ := joinSize(core.Points(mainW), core.Points(soloListH), core.Points(lyricW), core.Points(lyricH), yEdge)
-		st.listSize.Set(core.Point{X: lw, Y: lh})
+		st.setSegSizeOnly(regionList, core.Point{X: mainW, Y: soloListH})
 		st.setGroups([][]string{{regionNow}, {regionList, regionLyric}})
 		st.applyDock()
 		app.Settle()
@@ -1202,7 +1207,657 @@ func TestWindowResizeByEdge(t *testing.T) {
 	st.toggleDockRegion(regionList)
 	st.toggleDockRegion(regionList)
 	app.Settle()
-	if lf := st.currentFrame("list"); lf.Width != mainW || lf.Height != soloListH {
-		t.Fatalf("重新磁吸并分离后列表窗应恢复规范尺寸 %d×%d，得 %+v", mainW, soloListH, lf)
+	if lf := st.currentFrame("list"); lf.Width != mainW || lf.Height != 760 {
+		t.Fatalf("重新磁吸并分离后列表高度应保留手调的 760 不重置，得 %+v", lf)
+	}
+}
+
+func TestDockMergeExtensionAndTitleBarRules(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	// ③ 标题栏恒在主窗最上方：list.edge=top（列表在上播放区在下）时顺序为 标题栏 → 列表 → 播放
+	st.listOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "top", regionLyric: "right"})
+	st.setGroups([][]string{{regionNow, regionList}, {regionLyric}})
+	st.applyDock()
+	app.Settle()
+	tb := findID(win, "titlebar")
+	lseg := findID(win, "list-dock-seg")
+	pcol := findID(win, "main-col")
+	if tb == nil || lseg == nil || pcol == nil {
+		t.Fatal("主窗应含标题栏、列表段、播放段")
+	}
+	if tb.Frame.Origin.Y > 1 || tb.Frame.Size.Height != titleBarH {
+		t.Fatalf("标题栏应在主窗最顶部高 %d，得 %+v", titleBarH, tb.Frame)
+	}
+	if lseg.Parent != pcol.Parent {
+		t.Fatal("列表段与播放段应在同一 body 容器下")
+	}
+	if lseg.Frame.Origin.Y >= pcol.Frame.Origin.Y {
+		t.Fatalf("列表在上时列表段应在播放段上方：listY=%v playY=%v", lseg.Frame.Origin.Y, pcol.Frame.Origin.Y)
+	}
+	root := findID(win, "main-root")
+	bodyRoot := lseg
+	for bodyRoot.Parent != nil && bodyRoot.Parent != root {
+		bodyRoot = bodyRoot.Parent
+	}
+	if bodyRoot.Frame.Origin.Y <= tb.Frame.Origin.Y {
+		t.Fatalf("统一标题栏应在 body（列表）上方：titleY=%v bodyY=%v", tb.Frame.Origin.Y, bodyRoot.Frame.Origin.Y)
+	}
+
+	// ② 列表高度不重置：独立列表手动调高到 700，吸主窗下方 → 主窗高 = 原高+700、宽不变、列表段高 700
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.setSegSizeOnly(regionList, core.Point{X: mainW, Y: 700})
+	st.applyDock()
+	app.Settle()
+	mfBefore := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mfBefore.X, Y: mfBefore.Y + mfBefore.Height + 10, Width: mainW, Height: 700}
+	if !st.snapRelease("list") {
+		t.Fatal("列表贴主窗下方应磁吸")
+	}
+	app.Settle()
+	mfAfter := st.currentFrame("main")
+	if mfAfter.Height != mfBefore.Height+700 || mfAfter.Width != mfBefore.Width {
+		t.Fatalf("上下磁吸主窗高应为原高+列表高（%v），宽不变（%v），得 %v×%v", mfBefore.Height+700, mfBefore.Width, mfAfter.Width, mfAfter.Height)
+	}
+	if mfAfter.Y != mfBefore.Y {
+		t.Fatalf("贴下方磁吸主窗 Y 不应变：%v → %v", mfBefore.Y, mfAfter.Y)
+	}
+	if ls := findID(win, "list-dock-seg"); ls == nil || ls.Frame.Size.Height != 700 {
+		t.Fatalf("主窗内列表段高度应保留 700 不重置：%+v", ls)
+	}
+
+	// ④ 列表贴主窗上方磁吸：主窗向上扩展（Y 减小 ΔH，底边 Y+H 不动）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.setSegSizeOnly(regionList, core.Point{X: mainW, Y: 600})
+	st.applyDock()
+	app.Settle()
+	mf0 := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf0.X, Y: mf0.Y - 600 - 10, Width: mainW, Height: 600}
+	if !st.snapRelease("list") {
+		t.Fatal("列表贴主窗上方应磁吸")
+	}
+	app.Settle()
+	mf1 := st.currentFrame("main")
+	if mf1.Height != mf0.Height+600 || mf1.Y != mf0.Y-600 || mf1.X != mf0.X {
+		t.Fatalf("贴上磁吸应向上扩展 Y-=ΔH：前 %+v 后 %+v", mf0, mf1)
+	}
+
+	// ④② 歌词贴列表右侧磁吸：列表窗高不变、宽 += 歌词当前宽（340），列表位置 X/Y 不动
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.setSegSizeOnly(regionList, core.Point{X: 420, Y: 700})
+	st.setSegSizeOnly(regionLyric, core.Point{X: 340, Y: 640})
+	st.applyDock()
+	// 列表窗移离主窗，避免歌词同时命中主窗优先吸主窗（歌词贴主窗四方向均可吸后需隔离干扰）
+	st.markAppMove("list", desktop.WindowFrame{X: mf0.X - 1000, Y: mf0.Y, Width: 420, Height: 700})
+	app.Settle()
+	lf0 := st.currentFrame("list")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: lf0.X + lf0.Width + 10, Y: lf0.Y, Width: 340, Height: 640}
+	if !st.snapRelease("lyric") {
+		t.Fatal("歌词贴列表右侧应磁吸成并排组")
+	}
+	app.Settle()
+	lf1 := st.currentFrame("list")
+	if lf1.X != lf0.X || lf1.Y != lf0.Y || lf1.Height != lf0.Height || lf1.Width != lf0.Width+340 {
+		t.Fatalf("左右磁吸应只在横向扩展、高不变：前 %+v 后 %+v", lf0, lf1)
+	}
+	lsurf := surfaceOf(app, "list-root")
+	if yc := findID(lsurf, "lyric-column"); yc == nil || yc.Frame.Size.Width != 340 {
+		t.Fatalf("并排歌词段宽应保留歌词原宽 340 不重置：%+v", yc)
+	}
+
+	// ④② 歌词贴列表上方磁吸：列表窗 X 不变、向上扩展 Y-=ΔH、宽保持原宽，列表内容屏幕位置不动
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.setSegSizeOnly(regionList, core.Point{X: 420, Y: 700})
+	st.setSegSizeOnly(regionLyric, core.Point{X: 340, Y: 640})
+	// 把列表窗移到远离主窗的位置避免同时命中主窗
+	st.markAppMove("list", desktop.WindowFrame{X: lf0.X, Y: mf0.Y + 900, Width: 420, Height: 700})
+	app.Settle()
+	lfA := st.currentFrame("list")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: lfA.X, Y: lfA.Y - 640 - 10, Width: 340, Height: 640}
+	if !st.snapRelease("lyric") {
+		t.Fatal("歌词贴列表上方应磁吸成并排组")
+	}
+	app.Settle()
+	lfB := st.currentFrame("list")
+	if lfB.Width != lfA.Width || lfB.Height != lfA.Height+640 || lfB.X != lfA.X || lfB.Y != lfA.Y-640 {
+		t.Fatalf("上下磁吸列表窗应宽不变、向上扩展 Y-=歌词高：前 %+v 后 %+v", lfA, lfB)
+	}
+	// 列表段在列表窗内的 y 偏移为歌词段高（640）→ 屏幕上列表原位置 = lfB.Y + 640 == lfA.Y 不动
+	if lfB.Y+640 != lfA.Y {
+		t.Fatalf("宿主列表屏幕位置应保持不动：原 %v 现 %v", lfA.Y, lfB.Y+640)
+	}
+}
+
+// 歌词贴主窗支持四方向磁吸（含列表在主窗时作侧列、主窗单独时也可左右吸）；
+// 列表贴主窗仍只接受上下。
+func TestDockLyricSnapMainHorizontalWhenListIn(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+
+	// ① 列表在主窗（默认态 [now,list]+[lyric]）：歌词贴主窗右侧 → 磁吸作右列，edge=right
+	st.setGroups(defaultGroups())
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	mf := st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	if !st.snapRelease("lyric") {
+		t.Fatal("列表在主窗时歌词贴主窗右侧应磁吸")
+	}
+	app.Settle()
+	g := st.dockGroups.GetUntracked()
+	if !inMainGroup(g, regionLyric) || !inMainGroup(g, regionList) {
+		t.Fatalf("歌词应并入主窗且列表仍在主窗：%v", g)
+	}
+	if st.edgeOf(regionLyric) != "right" {
+		t.Fatalf("歌词贴右侧应记录 edge=right，得 %s", st.edgeOf(regionLyric))
+	}
+
+	// ② 列表在主窗：歌词贴主窗左侧 → 磁吸作左列，edge=left
+	st.setGroups(defaultGroups())
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X - lyricW - 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	if !st.snapRelease("lyric") {
+		t.Fatal("列表在主窗时歌词贴主窗左侧应磁吸")
+	}
+	app.Settle()
+	if st.edgeOf(regionLyric) != "left" {
+		t.Fatalf("歌词贴左侧应记录 edge=left，得 %s", st.edgeOf(regionLyric))
+	}
+
+	// ③ 主窗单独（列表独立）→ 歌词贴主窗右侧不得吸（主窗与歌词左右磁吸不能单独使用）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	if st.snapRelease("lyric") {
+		t.Fatal("主窗与歌词左右磁吸不能单独使用：歌词贴主窗右侧不应吸")
+	}
+	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
+		t.Fatalf("歌词不应单独左右磁吸入主窗：g=%v", st.dockGroups.GetUntracked())
+	}
+	// ③b 上下仍可吸
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: lyricW, Height: lyricH}
+	if !st.snapRelease("lyric") {
+		t.Fatal("主窗单独时歌词贴主窗下方仍应可上下磁吸")
+	}
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionLyric) || st.edgeOf(regionLyric) != "bottom" {
+		t.Fatalf("歌词应单独吸主窗下方：g=%v edge=%s", st.dockGroups.GetUntracked(), st.edgeOf(regionLyric))
+	}
+	// ③c 列表贴主窗左右仍不吸（列表贴主窗只上下规则不变）
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: mainH}
+	if st.snapRelease("list") {
+		t.Fatal("列表贴主窗右侧不应磁吸（列表贴主窗只接受上下）")
+	}
+
+	// ④ 拖主窗贴独立歌词（列表在主窗）右侧 → 也应磁吸（snapAtMainRelease 同规）
+	st.setGroups(defaultGroups())
+	st.lyricOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	yf := st.currentFrame("lyric")
+	// 主窗移到歌词左侧，使歌词贴主窗右缘 gap=10（computeSnap 以歌词为 drag、主窗为宿主）
+	mainX := yf.X - mainW - 10
+	setPlatformFrame(app, "SwallowMusic", mainX, yf.Y, mainW, mainH)
+	st.frames["main"] = desktop.WindowFrame{X: mainX, Y: yf.Y, Width: mainW, Height: mainH, Move: true}
+	st.dockWatchTick()
+	hit, ok := st.snapAtMainRelease()
+	if !ok || hit.Host != regionNow || hit.Region != regionLyric {
+		t.Fatalf("拖主窗贴独立歌词（列表在主窗）右侧应命中磁吸：hit=%+v ok=%v", hit, ok)
+	}
+}
+
+// 需求（用户 2026-12-30 确认）：歌词合并进主窗口后，主窗口标题栏不能覆盖到歌词——
+// 标题栏只在播放（+列表）组合上方，与歌词段区域不重叠。
+func TestDockTitleBarNotCoverLyric(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	overlap := func(a, b core.Bounds) bool {
+		dx := min(a.Origin.X+a.Size.Width, b.Origin.X+b.Size.Width) - max(a.Origin.X, b.Origin.X)
+		dy := min(a.Origin.Y+a.Size.Height, b.Origin.Y+b.Size.Height) - max(a.Origin.Y, b.Origin.Y)
+		return dx > 2 && dy > 2
+	}
+
+	listInGroups := [][]string{{regionNow, regionList, regionLyric}}
+	listOutGroups := [][]string{{regionNow, regionLyric}, {regionList}}
+	for _, lc := range []struct {
+		name   string
+		groups [][]string
+		lEdge  string
+		listIn bool
+	}{
+		{"listIn_bottom", listInGroups, "bottom", true},
+		{"listIn_top", listInGroups, "top", true},
+		{"listOut_bottom", listOutGroups, "bottom", false},
+	} {
+		for _, yEdge := range []string{"left", "right", "top", "bottom"} {
+			if !lc.listIn && (yEdge == "left" || yEdge == "right") {
+				continue // 两方单独左右磁吸由自动分离守卫拆出，标题栏布局只测合法保留组合
+			}
+			lc := lc
+			yEdge := yEdge
+			app.Post(func() {
+				st.listOpen.Set(true)
+				st.lyricOpen.Set(true)
+				st.dockEdges.Set(map[string]string{regionList: lc.lEdge, regionLyric: yEdge})
+				st.setGroups(lc.groups)
+				st.applyDock()
+			})
+			app.Settle()
+
+			root := findID(win, "main-root")
+			tb := findID(win, "titlebar")
+			yseg := findLyricSeg(win)
+			if root == nil || tb == nil || yseg == nil {
+				t.Fatalf("%s/%s: 主窗应含 main-root、titlebar、歌词段", lc.name, yEdge)
+			}
+			if overlap(tb.Bounds(), yseg.Bounds()) {
+				t.Errorf("%s/%s: 标题栏覆盖到歌词：title=%+v lyric=%+v", lc.name, yEdge, tb.Bounds(), yseg.Bounds())
+			}
+			// 左右方位时，标题栏宽不应延伸到歌词列上方（小于主窗总宽）
+			if (yEdge == "left" || yEdge == "right") && tb.Bounds().Size.Width >= root.Bounds().Size.Width-2 {
+				t.Errorf("%s/%s: 歌词在侧列时标题栏不应铺满全宽：titleW=%v rootW=%v", lc.name, yEdge, tb.Bounds().Size.Width, root.Bounds().Size.Width)
+			}
+		}
+	}
+}
+
+// 主窗与歌词左右磁吸不能单独使用（用户 2026-12-30 澄清）：
+// 主窗有列表时歌词可左右磁吸作侧列；列表被分离/收起后，歌词不得继续单独与主窗左右磁吸，应拆开；上下磁吸不受影响。
+func TestDockLyricSideNeedsListGuard(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+
+	// ① 用户截图路径：合并态（列表+歌词在主窗，歌词右列）→ 点缝上分离钮把列表分离出去 → 歌词也应拆出，不与主窗左右磁吸
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "right"})
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	st.applyDock()
+	app.Settle()
+	win := app.Surface("index:0")
+	yBeforePress := st.currentFrame("lyric")
+	mBeforePress := st.currentFrame("main")
+	win.Press("id:undock-list")
+	app.Settle()
+	g := st.dockGroups.GetUntracked()
+	if inMainGroup(g, regionList) {
+		t.Fatal("点分离钮后列表应已拆出主窗")
+	}
+	if inMainGroup(g, regionLyric) {
+		t.Fatalf("列表分离后主窗与歌词不应继续左右磁吸在一起：g=%v", g)
+	}
+	if !st.lyricOpen.GetUntracked() {
+		t.Fatal("被拆出的歌词应作为独立窗保持可见")
+	}
+	lyricIdx := groupOf(g, regionLyric)
+	if lyricIdx < 0 || len(g[lyricIdx]) != 1 {
+		t.Fatalf("歌词应自动分离为独立组 [lyric]，而非留在主窗：g=%v", g)
+	}
+	// 标准原位分离：歌词回到其存储 Frame 的 X/Y（不被强摆到主窗旁 sepGap），主窗原点不挪
+	yf := st.currentFrame("lyric")
+	mf := st.currentFrame("main")
+	if yf.X != yBeforePress.X || yf.Y != yBeforePress.Y {
+		t.Fatalf("自动分离不得强摆歌词窗 X/Y：前 %+v 后 %+v", yBeforePress, yf)
+	}
+	if mf.X != mBeforePress.X || mf.Y != mBeforePress.Y {
+		t.Fatalf("分离后主窗原点 X/Y 不得挪动：前 %+v 后 %+v", mBeforePress, mf)
+	}
+
+	// ② 歌词上下磁吸主窗时分离列表 → 允许保留在主窗（#25 上下磁吸）
+	st.setListOpen(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "bottom"})
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	st.applyDock()
+	app.Settle()
+	st.detachRegion(regionList)
+	app.Settle()
+	g = st.dockGroups.GetUntracked()
+	if !inMainGroup(g, regionLyric) || st.edgeOf(regionLyric) != "bottom" {
+		t.Fatalf("歌词上下磁吸时分离列表不应拆走歌词：g=%v edge=%s", g, st.edgeOf(regionLyric))
+	}
+
+	// ③ 收起列表（setListOpen(false)）导致主窗只剩左右磁吸的歌词 → 守卫同样拆开歌词
+	st.listOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "left"})
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	app.Settle()
+	st.setListOpen(false)
+	app.Settle()
+	g = st.dockGroups.GetUntracked()
+	if inMainGroup(g, regionLyric) {
+		t.Fatalf("列表收起后主窗与歌词左右磁吸不应保留：g=%v", g)
+	}
+}
+
+// findLyricSeg 返回主窗内歌词段节点（lyricColumn 根，TestID=lyric-column）。
+func findLyricSeg(s *nsgotest.Surface) *nsgotest.View {
+	return findID(s, "lyric-column")
+}
+
+// 用户 2026-12-30 明确：主窗与歌词为上下布局时列表左右磁吸过来 → 主窗沿列表方向扩展，
+// 原播放+上下歌词保持原位置/原宽度不动，歌词绝不横跨列表宽度。
+func TestDockListSideDoesNotStretchStackedLyric(t *testing.T) {
+	st := &state{dataDir: t.TempDir()}
+	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
+		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
+	win := app.Surface("index:0")
+	app.Settle()
+
+	// 初始：主窗＝播放区 + 下方歌词（上下布局），列表独立。
+	app.Post(func() {
+		st.listOpen.Set(true)
+		st.lyricOpen.Set(true)
+		st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "bottom"})
+		st.setGroups([][]string{{regionNow, regionLyric}, {regionList}})
+		st.applyDock()
+	})
+	app.Settle()
+	pcol0 := findID(win, "main-col")
+	yseg0 := findLyricSeg(win)
+	if pcol0 == nil || yseg0 == nil {
+		t.Fatal("初始主窗应含播放段与下方歌词段")
+	}
+	pb0, yb0 := pcol0.Bounds(), yseg0.Bounds()
+	if yb0.Origin.Y < pb0.Origin.Y+pb0.Size.Height-2 {
+		t.Fatalf("初始应为播放上歌词下：play=%+v lyric=%+v", pb0, yb0)
+	}
+	mf0 := st.currentFrame("main")
+
+	// 列表贴主窗右侧磁吸。
+	app.Post(func() {
+		mf := st.currentFrame("main")
+		st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+		st.snapRelease("list")
+	})
+	app.Settle()
+
+	pcol := findID(win, "main-col")
+	lseg := findID(win, "list-dock-seg")
+	yseg := findLyricSeg(win)
+	root := findID(win, "main-root")
+	if pcol == nil || lseg == nil || yseg == nil || root == nil {
+		t.Fatal("磁吸后主窗应含播放段、列表段、歌词段")
+	}
+	pb, lb, yb := pcol.Bounds(), lseg.Bounds(), yseg.Bounds()
+	mf1 := st.currentFrame("main")
+
+	// 主窗向右扩展：X/Y 不动，宽度 = 原宽 + 列表宽。
+	if mf1.X != mf0.X || mf1.Y != mf0.Y || mf1.Width != mf0.Width+lb.Size.Width {
+		t.Fatalf("主窗应只向右扩展宽度且位置不动：前 %+v 后 %+v (列表宽 %v)", mf0, mf1, lb.Size.Width)
+	}
+	// 播放段位置/尺寸不变；歌词仍在播放段下方。
+	if pb.Origin.X != pb0.Origin.X || pb.Origin.Y != pb0.Origin.Y || pb.Size.Width != pb0.Size.Width {
+		t.Errorf("播放段应保持原位不动：前 %+v 后 %+v", pb0, pb)
+	}
+	if yb.Origin.Y < pb.Origin.Y+pb.Size.Height-2 {
+		t.Errorf("歌词仍应在播放段下方（上下布局）：play=%+v lyric=%+v", pb, yb)
+	}
+	// 列表在右列（播放右侧），歌词不横跨列表：歌词右边界不超过播放列右边界，且歌词与列表矩形不相交。
+	if lb.Origin.X < pb.Origin.X+pb.Size.Width-2 {
+		t.Errorf("列表段应在播放列右侧：list=%+v play=%+v", lb, pb)
+	}
+	if yb.Origin.X+yb.Size.Width > pb.Origin.X+pb.Size.Width+2 {
+		t.Errorf("歌词宽不应横跨超出播放列宽度：lyric=%+v play=%+v", yb, pb)
+	}
+	overlapX := min(yb.Origin.X+yb.Size.Width, lb.Origin.X+lb.Size.Width) - max(yb.Origin.X, lb.Origin.X)
+	overlapY := min(yb.Origin.Y+yb.Size.Height, lb.Origin.Y+lb.Size.Height) - max(yb.Origin.Y, lb.Origin.Y)
+	if overlapX > 2 && overlapY > 2 {
+		t.Errorf("歌词段不应与列表段重叠：lyric=%+v list=%+v", yb, lb)
+	}
+	if rw, rh := root.Bounds().Size.Width, root.Bounds().Size.Height; rw != mf1.Width || rh != mf1.Height {
+		t.Errorf("主窗根尺寸应与窗口尺寸一致：root=%vx%v frame=%vx%v", rw, rh, mf1.Width, mf1.Height)
+	}
+}
+
+// 截图场景回归：主窗已合并歌词（播放区在上、歌词在下，列表独立）时，列表贴主窗左/右可左右磁吸进主窗；
+// 主窗单独使用时列表贴主窗仍只接受上下。
+func TestDockListSnapMainHorizontalWhenLyricIn(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+
+	// ① 列表贴主窗右侧（截图场景：主窗含歌词、列表独立在右）→ 左右磁吸进主窗
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "bottom"})
+	st.setGroups([][]string{{regionNow, regionLyric}, {regionList}})
+	st.applyDock()
+	app.Settle()
+	mf0 := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf0.X + mf0.Width + 10, Y: mf0.Y + 40, Width: mainW, Height: soloListH}
+	if !st.snapRelease("list") {
+		t.Fatal("主窗含歌词（非单独）时列表贴主窗右侧应可磁吸")
+	}
+	app.Settle()
+	if !inMainGroup(st.dockGroups.GetUntracked(), regionList) || st.edgeOf(regionList) != "right" {
+		t.Fatalf("列表应并入主窗且 edge=right：g=%v edge=%s", st.dockGroups.GetUntracked(), st.edgeOf(regionList))
+	}
+	mf1 := st.currentFrame("main")
+	if mf1.X != mf0.X || mf1.Y != mf0.Y {
+		t.Fatalf("被动主窗位置不应变化：前 %+v 后 %+v", mf0, mf1)
+	}
+	if mf1.Width <= mf0.Width {
+		t.Fatalf("列表吸右侧后主窗宽应扩展：前 %v 后 %v", mf0.Width, mf1.Width)
+	}
+
+	// ② 列表贴主窗左侧 → 磁吸作左列 edge=left
+	st.listOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "bottom"})
+	st.setGroups([][]string{{regionNow, regionLyric}, {regionList}})
+	st.applyDock()
+	app.Settle()
+	mf := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X - mainW - 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	if !st.snapRelease("list") {
+		t.Fatal("主窗含歌词时列表贴主窗左侧应可磁吸")
+	}
+	app.Settle()
+	if st.edgeOf(regionList) != "left" {
+		t.Fatalf("列表贴左侧应记录 edge=left，得 %s", st.edgeOf(regionList))
+	}
+
+	// ③ 反例：主窗单独（列表、歌词均独立）→ 列表贴主窗右侧不得吸，上下仍可吸
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.listOpen.Set(true)
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	st.snapRelease("list")
+	if inMainGroup(st.dockGroups.GetUntracked(), regionList) {
+		t.Fatal("主窗单独时列表贴主窗右侧不应磁吸进主窗")
+	}
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: mainW, Height: soloListH}
+	if !st.snapRelease("list") {
+		t.Fatal("主窗单独时列表贴主窗下方仍应可磁吸")
+	}
+
+	// ④ 拖主窗贴独立列表右侧（主窗含歌词非单独）→ snapAtMainRelease 同规命中
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "bottom", regionLyric: "bottom"})
+	st.setGroups([][]string{{regionNow, regionLyric}, {regionList}})
+	st.applyDock()
+	app.Settle()
+	lf := st.currentFrame("list")
+	mainX := lf.X - mf.Width - 10
+	setPlatformFrame(app, "SwallowMusic", mainX, lf.Y, mf.Width, mf.Height)
+	st.frames["main"] = desktop.WindowFrame{X: mainX, Y: lf.Y, Width: mf.Width, Height: mf.Height, Move: true}
+	st.dockWatchTick()
+	hit, ok := st.snapAtMainRelease()
+	if !ok || hit.Region != regionList || hit.Host != regionNow {
+		t.Fatalf("主窗非单独时拖主窗贴列表右侧应命中：hit=%+v ok=%v", hit, ok)
+	}
+}
+
+// 两方单独左右磁吸不允许存在→自动原位分离；拖拽不支持左右时不吸且零其它操作。
+func TestDockSoloSidePairAutoDetachAndNoSnap(t *testing.T) {
+	st, app := newSnapLoopApp(t)
+	win := app.Surface("index:0")
+
+	// ① 截图路径：三方 list:right 分离歌词 → 列表自动拆为独立窗（非回落 bottom 留主窗），独立歌词窗不动
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.dockEdges.Set(map[string]string{regionList: "right", regionLyric: "right"})
+	st.setGroups([][]string{{regionNow, regionList, regionLyric}})
+	st.applyDock()
+	app.Settle()
+	if st.soloMainSideRegion() != "" {
+		t.Fatal("三方组合合法侧列不应触发自动分离")
+	}
+	yBefore := st.currentFrame("lyric")
+	mBefore := st.currentFrame("main")
+	st.detachRegion(regionLyric)
+	app.Settle()
+	g := st.dockGroups.GetUntracked()
+	if inMainGroup(g, regionList) || findID(win, "list-dock-seg") != nil {
+		t.Fatalf("分离歌词后残留的列表左右两方组合应自动分离，不得留在主窗：g=%v", g)
+	}
+	li := groupOf(g, regionList)
+	if li < 0 || len(g[li]) != 1 {
+		t.Fatalf("自动分离后列表应为独立单组 [list]：g=%v", g)
+	}
+	if st.dockEdges.GetUntracked()[regionList] != "right" {
+		t.Fatalf("自动分离不应改写存储方位为 bottom：%v", st.dockEdges.GetUntracked())
+	}
+	yAfter := st.currentFrame("lyric")
+	mAfter := st.currentFrame("main")
+	if yAfter.X != yBefore.X || yAfter.Y != yBefore.Y {
+		t.Fatalf("列表自动分离不得挪动独立歌词窗位置：前 %+v 后 %+v", yBefore, yAfter)
+	}
+	if mAfter.X != mBefore.X || mAfter.Y != mBefore.Y {
+		t.Fatalf("列表自动分离后主窗原点 X/Y 不得补偿挪动：前 %+v 后 %+v", mBefore, mAfter)
+	}
+
+	// ② 直接出现 [now,list] 左/右两方磁吸组合时立即自动分离列表
+	for _, e := range []string{"left", "right"} {
+		st.listOpen.Set(true)
+		st.dockEdges.Set(map[string]string{regionList: e, regionLyric: "bottom"})
+		st.setGroups([][]string{{regionNow, regionList}, {regionLyric}})
+		app.Settle()
+		g = st.dockGroups.GetUntracked()
+		if inMainGroup(g, regionList) || findID(win, "list-dock-seg") != nil {
+			t.Fatalf("list=%s 两方单独左右组合不应存在：g=%v", e, g)
+		}
+	}
+
+	type snapState struct {
+		groups [][]string
+		edges  map[string]string
+		sizes  map[string]core.Point
+		lOpen  bool
+		yOpen  bool
+		frames map[string]desktop.WindowFrame
+		winF   map[string]desktop.WindowFrame
+	}
+	take := func() snapState {
+		sg := st.dockGroups.GetUntracked()
+		gCopy := make([][]string, len(sg))
+		for i, grp := range sg {
+			gCopy[i] = append([]string(nil), grp...)
+		}
+		eCopy := map[string]string{}
+		for k, v := range st.dockEdges.GetUntracked() {
+			eCopy[k] = v
+		}
+		sCopy := map[string]core.Point{}
+		for k, v := range st.segSizes.GetUntracked() {
+			sCopy[k] = v
+		}
+		fCopy := map[string]desktop.WindowFrame{}
+		wfCopy := map[string]desktop.WindowFrame{}
+		for _, k := range []string{"main", "list", "lyric"} {
+			fCopy[k] = st.currentFrame(k)
+			if w := st.windowOf(k); w != nil {
+				wfCopy[k] = w.Frame()
+			}
+		}
+		return snapState{gCopy, eCopy, sCopy, st.listOpen.GetUntracked(), st.lyricOpen.GetUntracked(), fCopy, wfCopy}
+	}
+	assertNoSnap := func(label, key string) {
+		before := take()
+		if st.snapRelease(key) {
+			t.Fatalf("%s：不支持左右磁吸应返回 false", label)
+		}
+		if after := take(); !reflect.DeepEqual(before, after) {
+			t.Fatalf("%s：不吸时不应有任何其它操作：前 %+v 后 %+v", label, before, after)
+		}
+	}
+
+	// ③ 主窗单独：列表贴左/右不吸，且不因旁边另有独立窗而改吸其它窗口
+	st.listOpen.Set(true)
+	st.lyricOpen.Set(true)
+	st.dockEdges.Set(defaultEdges())
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.applyDock()
+	app.Settle()
+	mf := st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	lf := st.currentFrame("list")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: lf.X + lf.Width + 10, Y: lf.Y, Width: lyricW, Height: lyricH}
+	assertNoSnap("列表贴主窗右侧且紧邻歌词窗时不改吸歌词", "list")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X - mainW - 10, Y: mf.Y, Width: mainW, Height: soloListH}
+	assertNoSnap("列表贴主窗左侧", "list")
+
+	// ④ 主窗单独：歌词贴右不吸，也不改吸下方的独立列表窗
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	yf := st.currentFrame("lyric")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: yf.X, Y: yf.Y + lyricH + 10, Width: mainW, Height: soloListH}
+	assertNoSnap("歌词贴主窗右侧且下方紧邻列表窗时不改吸列表", "lyric")
+
+	// ⑤ 拖主窗自身贴列表右侧不吸，也不改吸主窗下方的歌词窗
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: 2000, Y: 500, Width: mainW, Height: soloListH}
+	mfx := core.Points(2000) - mainW - 10
+	st.frames["main"] = desktop.WindowFrame{Move: true, X: mfx, Y: 500, Width: mainW, Height: mf.Height}
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mfx, Y: 500 + mf.Height + 10, Width: lyricW, Height: lyricH}
+	assertNoSnap("拖主窗贴列表右侧且下方紧邻歌词窗时不改吸歌词", "main")
+
+	// ⑥ 列表收起时左右歌词贴主窗同样不吸且零操作
+	st.setGroups(defaultGroups())
+	st.setListOpen(false)
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["lyric"] = desktop.WindowFrame{Move: true, X: mf.X + mf.Width + 10, Y: mf.Y, Width: lyricW, Height: lyricH}
+	assertNoSnap("列表收起时歌词贴主窗右侧", "lyric")
+
+	// ⑦ 上下磁吸不受上述拒绝影响
+	st.listOpen.Set(true)
+	st.dockEdges.Set(defaultEdges())
+	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
+	st.applyDock()
+	app.Settle()
+	mf = st.currentFrame("main")
+	st.frames["list"] = desktop.WindowFrame{Move: true, X: mf.X, Y: mf.Y + mf.Height + 10, Width: mainW, Height: soloListH}
+	if !st.snapRelease("list") {
+		t.Fatal("不支持的左右被拒绝后，列表上下贴主窗仍应正常磁吸")
 	}
 }

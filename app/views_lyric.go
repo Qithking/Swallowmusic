@@ -39,7 +39,7 @@ func lyricView(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		TestID: "lyric-root",
 		StyleFunc: func() core.Style {
-			sz := st.lyricSize.Get()
+			sz := st.segSizeOf(regionLyric)
 			return core.Style{
 				Width:        core.Pt(sz.X),
 				Height:       core.Pt(sz.Y),

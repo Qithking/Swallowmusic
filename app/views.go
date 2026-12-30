@@ -17,10 +17,10 @@ func mainView(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		TestID: "main-root",
 		StyleFunc: func() core.Style {
-			w, h, dir := st.mainLayoutSizeDir()
+			w, h, _ := st.mainLayoutSizeDir()
 			return core.Style{
 				Width: core.Pt(w), Height: core.Pt(h),
-				Direction:  dir,
+				Direction:  core.Column, // 统一标题栏恒在主窗最上方，下方为区域段 body
 				Position:   core.Relative,
 				Background: core.RGB(cWinBg), BorderWidth: 1,
 				BorderColor: core.RGB(cBorder), CornerRadius: 14,
@@ -41,7 +41,7 @@ func mainView(cx *core.Scope, st *state) core.Node {
 		Children: []core.Node{
 			statusHooks(st),
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				w, h, dir := st.mainLayoutSizeDir()
+				w, h, dir := st.mainBodySizeDir()
 				return core.View{
 					Style:    core.Style{Width: core.Pt(w), Height: core.Pt(h), Direction: dir, FlexShrink: core.NoShrink},
 					Children: st.mainRegionChildren(cx),
@@ -54,20 +54,41 @@ func mainView(cx *core.Scope, st *state) core.Node {
 	}
 }
 
-// mainLayoutSizeDir 计算主窗尺寸与主轴方向（与 mainRegionChildren 嵌套一致）。
+// mainLayoutSizeDir 计算主窗尺寸（body 尺寸即主窗尺寸，根方向恒 Column；标题栏在播放列表组合上方）。
 func (st *state) mainLayoutSizeDir() (core.Points, core.Points, core.FlexDirection) {
+	w, h, _ := st.mainBodySizeDir()
+	return w, h, core.Column
+}
+
+// mainBodySizeDir 计算 body（标题栏+播放列表组合，再按方位拼歌词）的尺寸与方向，与 mainRegionChildren 严格一致。
+func (st *state) mainBodySizeDir() (core.Points, core.Points, core.FlexDirection) {
 	g := st.dockGroups.Get()
 	listIn := inMainGroup(g, regionList) && st.listOpen.Get()
 	lyricIn := inMainGroup(g, regionLyric)
-	w, h := core.Points(mainW), core.Points(soloNowH)
+	nowS := st.segSizeOf(regionNow)
+	lEdge := st.edgeOf(regionList)
+	yEdge := st.edgeOf(regionLyric)
+	listSide := listIn && (lEdge == "left" || lEdge == "right")
+	lyricSide := yEdge == "left" || yEdge == "right"
+
+	// 列表左右贴、歌词上下贴：播放+上下歌词保留为原竖列（宽不扩到列表），列表拼到该列外侧。
+	if listSide && lyricIn && !lyricSide {
+		ys := st.segSizeOf(regionLyric)
+		pw, ph, _ := joinSize(nowS.X, nowS.Y, ys.X, ys.Y, yEdge)
+		ls := st.segSizeOf(regionList)
+		return joinSize(pw, ph+titleBarH, ls.X, ls.Y, lEdge)
+	}
+
+	w, h := nowS.X, nowS.Y
 	dir := core.Column
 	if listIn {
-		lw, lh := core.Points(mainW), core.Points(mainH-soloNowH)
-		w, h, dir = joinSize(w, h, lw, lh, st.edgeOf(regionList))
+		ls := st.segSizeOf(regionList)
+		w, h, dir = joinSize(w, h, ls.X, ls.Y, lEdge)
 	}
+	h += titleBarH
 	if lyricIn {
-		lw, lh := core.Points(lyricW), core.Points(lyricH)
-		w, h, dir = joinSize(w, h, lw, lh, st.edgeOf(regionLyric))
+		ys := st.segSizeOf(regionLyric)
+		w, h, dir = joinSize(w, h, ys.X, ys.Y, yEdge)
 	}
 	return w, h, dir
 }
@@ -113,25 +134,73 @@ func joinDockSeg(a, b dockNode, edge string) dockNode {
 	return dockNode{node: core.View{Style: st, Children: []core.Node{first, second}}, w: w, h: h}
 }
 
-// mainRegionChildren 构建主窗内容：播放段 + 列表段 + 歌词段，按方位嵌套。
+// mainRegionChildren 构建主窗 body：播放段 + 列表段 + 歌词段按方位嵌套（段尺寸取 segSizes 不重置）。
 func (st *state) mainRegionChildren(cx *core.Scope) []core.Node {
 	g := st.dockGroups.Get()
 	listIn := inMainGroup(g, regionList) && st.listOpen.Get()
 	lyricIn := inMainGroup(g, regionLyric)
+	nowS := st.segSizeOf(regionNow)
+	lEdge := st.edgeOf(regionList)
+	yEdge0 := st.edgeOf(regionLyric)
+	listSide := listIn && (lEdge == "left" || lEdge == "right")
+	lyricSide := yEdge0 == "left" || yEdge0 == "right"
+
+	// 列表左右贴、歌词上下贴：标题栏+（播放/上下歌词）成原竖列，列表按 lEdge 拼到该列外侧（歌词不横跨列表）。
+	if listSide && lyricIn && !lyricSide {
+		playSeg := dockNode{
+			node: core.View{
+				TestID:   "main-col",
+				Style:    dockSegStyle(core.Column, nowS.X, nowS.Y),
+				Children: []core.Node{panelNow(st)},
+			},
+			w: nowS.X, h: nowS.Y,
+		}
+		ys := st.segSizeOf(regionLyric)
+		lyricSeg := dockNode{node: lyricColumn(st, yEdge0), w: ys.X, h: ys.Y}
+		inner := joinDockSeg(playSeg, lyricSeg, yEdge0)
+		colNode := dockNode{
+			node: core.View{
+				Style:    core.Style{Direction: core.Column, Width: core.Pt(inner.w), Height: core.Pt(inner.h + titleBarH), FlexShrink: core.NoShrink},
+				Children: []core.Node{titleBar(cx, st), inner.node},
+			},
+			w: inner.w, h: inner.h + titleBarH,
+		}
+		ls := st.segSizeOf(regionList)
+		listStyle := dockSegStyle(core.Row, ls.X, ls.Y)
+		listStyle.ZIndex = 30
+		listSeg := dockNode{
+			node: core.View{
+				TestID:       "list-dock-seg",
+				Style:        listStyle,
+				OnMouseEnter: func(core.MouseEvent) { st.seamListHover.Set(true) },
+				OnMouseLeave: func(core.MouseEvent) { st.seamListHover.Set(false) },
+				Children: []core.Node{
+					seamBar(st, regionList, "undock-list", oppositeEdge(lEdge), st.seamListHover),
+					panelList(cx, st),
+				},
+			},
+			w: ls.X, h: ls.Y,
+		}
+		return []core.Node{joinDockSeg(colNode, listSeg, lEdge).node}
+	}
+
+	lDir := core.Column
+	if listSide || (!listIn && lyricIn && lyricSide) {
+		lDir = core.Row
+	}
 
 	playSeg := dockNode{
 		node: core.View{
 			TestID:   "main-col",
-			Style:    dockSegStyle(core.Column, mainW, soloNowH),
-			Children: []core.Node{titleBar(cx, st), panelNow(st)},
+			Style:    dockSegStyle(lDir, nowS.X, nowS.Y),
+			Children: []core.Node{panelNow(st)},
 		},
-		w: core.Points(mainW), h: core.Points(soloNowH),
+		w: nowS.X, h: nowS.Y,
 	}
 	base := playSeg
 	if listIn {
-		lEdge := st.edgeOf(regionList)
-		listH := core.Points(mainH - soloNowH)
-		listStyle := dockSegStyle(core.Column, mainW, listH)
+		ls := st.segSizeOf(regionList)
+		listStyle := dockSegStyle(lDir, ls.X, ls.Y)
 		listStyle.ZIndex = 30 // 高于兄弟播放段，保证跨缝分离钮不被后绘制段盖住
 		listSeg := core.View{
 			TestID:       "list-dock-seg",
@@ -143,14 +212,22 @@ func (st *state) mainRegionChildren(cx *core.Scope) []core.Node {
 				panelList(cx, st),
 			},
 		}
-		base = joinDockSeg(playSeg, dockNode{node: listSeg, w: core.Points(mainW), h: listH}, lEdge)
+		base = joinDockSeg(playSeg, dockNode{node: listSeg, w: ls.X, h: ls.Y}, lEdge)
+	}
+	baseWithTitle := dockNode{
+		node: core.View{
+			Style:    core.Style{Direction: core.Column, Width: core.Pt(base.w), Height: core.Pt(base.h + titleBarH), FlexShrink: core.NoShrink},
+			Children: []core.Node{titleBar(cx, st), base.node},
+		},
+		w: base.w, h: base.h + titleBarH,
 	}
 	if !lyricIn {
-		return []core.Node{base.node}
+		return []core.Node{baseWithTitle.node}
 	}
 	yEdge := st.edgeOf(regionLyric)
-	lyricSeg := dockNode{node: lyricColumn(st, yEdge), w: core.Points(lyricW), h: core.Points(lyricH)}
-	return []core.Node{joinDockSeg(base, lyricSeg, yEdge).node}
+	ys := st.segSizeOf(regionLyric)
+	lyricSeg := dockNode{node: lyricColumn(st, yEdge), w: ys.X, h: ys.Y}
+	return []core.Node{joinDockSeg(baseWithTitle, lyricSeg, yEdge).node}
 }
 
 // lyricColumn 歌词段（并入主窗或融入列表窗）：按所在容器方向定宽/高，分离钮在朝向宿主的缝上。
@@ -160,7 +237,8 @@ func lyricColumn(st *state, edge string) core.Node {
 		dir = core.Row
 	}
 	seamSide := oppositeEdge(edge)
-	s := dockSegStyle(dir, lyricW, lyricH)
+	ys := st.segSizeOf(regionLyric)
+	s := dockSegStyle(dir, ys.X, ys.Y)
 	s.ZIndex = 30 // 高于相邻兄弟段，歌词在左/上时分离钮伸出部分不被遮挡
 	return core.View{
 		TestID:       "lyric-column",
@@ -184,31 +262,40 @@ func lyricColumn(st *state, edge string) core.Node {
 
 // listView 是列表区域独立窗（分离态，03 #10）：自带标题栏 + panelList。
 // 并排态（list+lyric 同组且未并入主窗）：按 lyric.edge 动态组合（上下左右皆可）。
-func listView(cx *core.Scope, st *state) core.Node {
-	dirOf := func() core.FlexDirection {
-		g := st.dockGroups.Get()
-		if inLyricListGroup(g) && !inMainGroup(g, regionLyric) {
-			if e := st.edgeOf(regionLyric); e == "left" || e == "right" {
-				return core.Row
-			}
+// listWindowLayout 列表窗当前布局外框尺寸与方向（与 listRegionChildren 拼接严格一致）。
+func (st *state) listWindowLayout() (core.Points, core.Points, core.FlexDirection) {
+	g := st.dockGroups.Get()
+	lS := st.segSizeOf(regionList)
+	if inLyricListGroup(g) && !inMainGroup(g, regionLyric) {
+		yEdge := st.edgeOf(regionLyric)
+		yS := st.segSizeOf(regionLyric)
+		effY := yS
+		if yEdge == "left" || yEdge == "right" {
+			effY.Y = lS.Y
+		} else {
+			effY.X = lS.X
 		}
-		return core.Column
+		return joinSize(lS.X, lS.Y, effY.X, effY.Y, yEdge)
 	}
+	return lS.X, lS.Y, core.Column
+}
+
+func listView(cx *core.Scope, st *state) core.Node {
 	return core.View{
 		TestID: "list-root",
 		StyleFunc: func() core.Style {
-			sz := st.listSize.Get()
+			w, h, dir := st.listWindowLayout()
 			return core.Style{
-				Width: core.Pt(sz.X), Height: core.Pt(sz.Y),
-				Direction: dirOf(), Position: core.Relative,
+				Width: core.Pt(w), Height: core.Pt(h),
+				Direction: dir, Position: core.Relative,
 				Background: core.RGB(cWinBg), BorderWidth: 1,
 				BorderColor: core.RGB(cBorder), CornerRadius: 14, Overflow: core.Hidden,
 			}
 		},
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			sz := st.listSize.Get()
+			w, h, dir := st.listWindowLayout()
 			return core.View{
-				Style:    core.Style{Width: core.Pt(sz.X), Height: core.Pt(sz.Y), Direction: dirOf(), FlexShrink: core.NoShrink},
+				Style:    core.Style{Width: core.Pt(w), Height: core.Pt(h), Direction: dir, FlexShrink: core.NoShrink},
 				Children: st.listRegionChildren(cx),
 			}
 		})},
@@ -258,21 +345,26 @@ func (st *state) listRegionChildren(cx *core.Scope) []core.Node {
 			panelList(cx, st),
 		},
 	}
+	lS := st.segSizeOf(regionList)
 	if inLyricListGroup(st.dockGroups.Get()) && !inMainGroup(st.dockGroups.Get(), regionLyric) {
 		yEdge := st.edgeOf(regionLyric)
 		dir := core.Column
 		if yEdge == "left" || yEdge == "right" {
 			dir = core.Row
 		}
-		var first, second core.Node = listSeg, lyricColumn(st, yEdge)
-		if yEdge == "left" || yEdge == "top" {
-			first, second = second, first
+		yS := st.segSizeOf(regionLyric)
+		effY := yS
+		if dir == core.Row {
+			effY.Y = lS.Y
+		} else {
+			effY.X = lS.X
 		}
-		return []core.Node{core.View{
-			Style:    core.Style{Direction: dir, Width: core.Pct(100), Height: core.Pct(100)},
-			Children: []core.Node{first, second},
-		}}
+		listSeg.Style = dockSegStyle(dir, lS.X, lS.Y)
+		lNode := dockNode{node: listSeg, w: lS.X, h: lS.Y}
+		yNode := dockNode{node: lyricColumn(st, yEdge), w: effY.X, h: effY.Y}
+		return []core.Node{joinDockSeg(lNode, yNode, yEdge).node}
 	}
+	listSeg.Style = dockSegStyle(core.Column, lS.X, lS.Y)
 	return []core.Node{listSeg}
 }
 
