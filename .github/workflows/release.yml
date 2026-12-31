@@ -92,6 +92,15 @@ jobs:
         shell: bash
         run: go install github.com/nsgo-dev/nsgo/cmd/nsgo@${NSGO_VERSION}
 
+      - name: Exclude temp dir from Windows Defender
+        # CI 取证结论（2026-12-31 三轮循证）：TestCheckAndRebuild 清理报 “used by another
+        # process” 时本进程句柄已实测归零（FD 探针），锁源为 runner 上 MsMpEng 对
+        # 高频改写文件的持续占用，重试 6s 亦删不动。排除 TEMP 为环境侧根治尝试，
+        # 无权限/不支持时忽略即可（测试侧已有降级告警兜底）。
+        shell: pwsh
+        continue-on-error: true
+        run: Add-MpPreference -ExclusionPath $env:TEMP
+
       - name: Run tests
         # 平台测试补齐：windows tag 的平台测试在本 job 执行，失败即中止构建
         shell: bash

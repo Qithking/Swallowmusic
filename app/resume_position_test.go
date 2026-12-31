@@ -43,7 +43,7 @@ func writeTestWav(t *testing.T, path string, seconds int) {
 // 返回 state 与启动时创建的假流；autoPlay 非 nil 时先写入 settings("autoPlay")。
 func bootResumeCase(t *testing.T, autoPlay *bool) (*state, *fakeStream) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDataDir(t)  // 库+样本同目录：统一走可降级清理，避免 Windows 外部锁误报
 	t.Cleanup(closeTestDB) // App() 会重开库并写包级 db，测试结束前须释放（Windows TempDir 清理）
 	wav := filepath.Join(dir, "song.wav")
 	writeTestWav(t, wav, 5)
