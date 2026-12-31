@@ -25,8 +25,7 @@ func TestVolumeSliderDrag(t *testing.T) {
 	start := st.ps.Volume()
 	fillBefore := win.Find("id:volFill").Frame.Size.Width
 
-	// 相对视图中心向左拖 12→20pt（>DefaultPanSlop=10 应激活 pan）
-	// 真机症状复现：指针落在 5pt 细条下方几像素（Y=12 > 条高5），命中不到 volBar
+	// 相对视图中心向左拖 12→20pt（>DefaultPanSlop=10 应激活 pan）；真机症状复现：指针落在 5pt 细条下方几像素（Y=12 > 条高5），命中不到 volBar
 	win.DragAt("id:volHit", core.Point{X: 35, Y: 12}, core.Point{X: -12, Y: 0}, core.Point{X: -20, Y: 0})
 	app.Settle()
 	end := st.ps.Volume()

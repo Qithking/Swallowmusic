@@ -341,8 +341,7 @@ func (d *flacDecoder) Duration() time.Duration {
 	return time.Duration(d.st.Info.NSamples) * time.Second / time.Duration(d.st.Info.SampleRate)
 }
 
-// Seek 前跳按帧解码丢弃、回跳重开文件（mewkiz Stream.Seek 因内部 bufio
-// 类型断言必 panic，库能力不可用，帧级 ±1 帧精度）。
+// Seek 前跳按帧解码丢弃、回跳重开文件（mewkiz Stream.Seek 因内部 bufio；类型断言必 panic，库能力不可用，帧级 ±1 帧精度）。
 func (d *flacDecoder) Seek(t time.Duration) error {
 	sr := d.st.Info.SampleRate
 	if sr == 0 {
@@ -490,8 +489,7 @@ func mp3FrameAt(data []byte, i int) (size int, dur time.Duration, ok bool) {
 	return size, time.Duration(spf) * time.Second / time.Duration(sr), true
 }
 
-// seekBase 把底层文件的目标字节偏移呈现为位置 0 的 io.ReadSeeker，
-// 使 saprobe-mp3（总是 Seek(0) 起步）从任意帧边界起解。
+// seekBase 把底层文件的目标字节偏移呈现为位置 0 的 io.ReadSeeker；使 saprobe-mp3（总是 Seek(0) 起步）从任意帧边界起解。
 type seekBase struct {
 	f    *os.File
 	base int64

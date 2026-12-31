@@ -90,8 +90,7 @@ func ApplyProxy(source, url string) string {
 	return url
 }
 
-// Latest 按通道取最新 Release：stable＝releases/latest（GitHub 口径即非预发布）；
-// beta＝releases 列表首个非草稿（含预发布）（R22 ②）。
+// Latest 按通道取最新 Release：stable＝releases/latest（GitHub 口径即非预发布）；beta＝releases 列表首个非草稿（含预发布）（R22 ②）。
 func (s *Service) Latest(ctx context.Context, source, channel string) (*Release, error) {
 	if s.LatestFn != nil {
 		return s.LatestFn(ctx, source, channel)
@@ -155,8 +154,7 @@ func (s *Service) client() *http.Client {
 	return &http.Client{Timeout: 8 * time.Second}
 }
 
-// PickAsset 按当前平台/架构选安装包（R22 ③）：macOS→dmg（分 arm64/x64）、
-// Windows→setup.exe、Linux→AppImage > deb > pkg.tar.gz。找不到返回 nil。
+// PickAsset 按当前平台/架构选安装包（R22 ③）：macOS→dmg（分 arm64/x64）；Windows→setup.exe、Linux→AppImage > deb > pkg.tar.gz。找不到返回 nil。
 func (s *Service) PickAsset(rel *Release) *Asset {
 	if rel == nil {
 		return nil
@@ -200,8 +198,7 @@ func (s *Service) PickAsset(rel *Release) *Asset {
 // Progress 是下载进度回调（done/total 字节；total<=0 表示未知）。
 type Progress func(done, total int64)
 
-// Download 流式下载 assetURL 到临时文件（R22 ③ 下载态）；ctx 取消即中断并清理。
-// 返回文件路径与字节数。HTTP 客户端无总超时（大包），靠 ctx 控制。
+// Download 流式下载 assetURL 到临时文件（R22 ③ 下载态）；ctx 取消即中断并清理。返回文件路径与字节数。HTTP 客户端无总超时（大包），靠 ctx 控制。
 func (s *Service) Download(ctx context.Context, source, assetURL, fileName string, onProgress Progress) (string, int64, error) {
 	client := s.client()
 	t := *client
@@ -264,8 +261,7 @@ func (s *Service) createTemp(pattern string) (*os.File, error) {
 	return os.CreateTemp(os.TempDir(), pattern)
 }
 
-// VerifySha256 拉取 <assetURL>.sha256 并校验下载文件（R22 ③）。
-// 返回 checked=false 表示仓库未提供校验文件（跳过，不算失败）。
+// VerifySha256 拉取 <assetURL>.sha256 并校验下载文件（R22 ③）。返回 checked=false 表示仓库未提供校验文件（跳过，不算失败）。
 func (s *Service) VerifySha256(ctx context.Context, source, assetURL, path string) (checked, ok bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ApplyProxy(source, assetURL+".sha256"), nil)
 	if err != nil {
@@ -298,9 +294,7 @@ func (s *Service) VerifySha256(ctx context.Context, source, assetURL, path strin
 	return true, got == want, nil
 }
 
-// Install 按平台执行安装并准备重启（R22 ③ 安装并重启）。
-// 返回面向用户的说明文案；err≠nil 表示安装失败（调用方保持 ready 态并提示）。
-// 成功时调用方应随即 app.ExitApp()（重启由本函数拉起的进程接管）。
+// Install 按平台执行安装并准备重启（R22 ③ 安装并重启）。返回面向用户的说明文案；err≠nil 表示安装失败（调用方保持 ready 态并提示）。成功时调用方应随即 app.ExitApp()（重启由本函数拉起的进程接管）。
 func (s *Service) Install(ctx context.Context, source string, asset *Asset, path string) (string, error) {
 	if asset == nil {
 		return "", errors.New("update: 未选择安装包")
@@ -347,8 +341,7 @@ func (s *Service) installDMG(ctx context.Context, asset *Asset, path string) (st
 	return "已安装 " + asset.Name + "，应用即将重启。", nil
 }
 
-// installLinux：AppImage 运行实例自替换（rename+chmod）后重启；
-// 其他形态（deb 等）需管理员权限，降级为提示（调用方打开安装包位置）。
+// installLinux：AppImage 运行实例自替换（rename+chmod）后重启；其他形态（deb 等）需管理员权限，降级为提示（调用方打开安装包位置）。
 func (s *Service) installLinux(ctx context.Context, asset *Asset, path string) (string, error) {
 	target := s.env("APPIMAGE")
 	if target == "" {
@@ -401,9 +394,7 @@ func (s *Service) startDetached(ctx context.Context, name string, args ...string
 	return cmd.Start()
 }
 
-// appBundlePath 从可执行文件路径向上找 .app 包根（/Applications/SwallowMusic.app/Contents/MacOS/x → …app）。
-// .app 布局是 macOS 专属口径：统一走 POSIX 分隔符（path），任何宿主上都不把
-// /Applications 重写成 \Applications\（Windows CI 同逻辑可测；真实 mac 运行时 filepath==path）。
+// appBundlePath 从可执行文件路径向上找 .app 包根；.app 布局统一走 POSIX 分隔符（path），任何宿主上都不把 /Applications 重写成 \Applications\（Windows CI 同逻辑可测）。
 func (s *Service) appBundlePath() (string, error) {
 	exe, err := s.exePath()
 	if err != nil {

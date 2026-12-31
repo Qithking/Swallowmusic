@@ -10,18 +10,7 @@ import (
 	"time"
 )
 
-// tempLibDir 供「损坏/重开」类用例使用的临时数据目录。
-// Windows 教训（CI TestCheckAndRebuild · 三轮循证结论）：
-// ① 第一轮：损坏查询后句柄延迟释放 → GC + 退避重试（≈1s）→ CI 仍误报；
-// ② 第二轮：窗口加宽到 ~6s → CI 仍删不动；
-// ③ 第三轮：本机 FD 探针逐段核查（fcntl F_GETPATH，控制组能照见打开中的
-//
-//	swallowmusic.db/-wal/-shm，探针可信）：本用例全部 Close 后进程内零残留
-//	句柄——锁源不在本进程，是 Windows runner 上杀软/索引服务对刚改写文件的
-//	持续占用，测试端无法根治。
-//
-// 故保留 GC+退避重试，最终仍删不掉时降级为日志告警（CI 临时目录随环境回收，
-// 用例断言不受影响），不再把环境噪音判成测试失败。
+// tempLibDir 供「损坏/重开」用例用的临时数据目录；Windows CI 三轮循证结论：句柄已由基建确定性关闭后仍删不动，锁源在进程外（杀软/索引），故保留 GC + 退避重试并降级为日志告警，不判测试失败。
 func tempLibDir(t *testing.T) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("", strings.ReplaceAll(t.Name(), "/", "-")+"-")

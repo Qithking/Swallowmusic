@@ -36,8 +36,7 @@ func (r *FavRepo) List() ([]int64, error) {
 	return out, nil
 }
 
-// Add 收藏一首（INSERT OR IGNORE，R14）：重复点亮幂等，不报错也不改变原有 added_at。
-// track_id 必须已在 tracks 里（外键约束），否则返回错误。
+// Add 收藏一首（INSERT OR IGNORE，R14）：重复点亮幂等，不报错也不改变原有 added_at。track_id 必须已在 tracks 里（外键约束），否则返回错误。
 func (r *FavRepo) Add(trackID int64) error {
 	if trackID <= 0 {
 		return fmt.Errorf("storage: 收藏: 曲目 id 非法 (%d)", trackID)

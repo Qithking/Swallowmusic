@@ -39,8 +39,7 @@ func newSnapLoopApp(t *testing.T) (*state, *nsgotest.App) {
 	return st, app
 }
 
-// dragWindowGesture 按真实用户手势驱动窗口拖拽：标题栏按下左键 → 平台原生几何分步移动 →
-// （可选）松手前停顿检查 → 松开左键 → 观察器步进。松手后给足步进，不因测试时序偏袒新旧实现。
+// dragWindowGesture 按真实用户手势驱动窗口拖拽：标题栏按下左键 → 平台原生几何分步移动 →（可选）松手前停顿检查 → 松开左键 → 观察器步进。松手后给足步进，不因测试时序偏袒新旧实现。
 func dragWindowGesture(t *testing.T, st *state, app *nsgotest.App, key string, targetX, targetY core.Points, pauseBeforeRelease bool, onPaused func()) {
 	t.Helper()
 	barByKey := map[string][3]string{

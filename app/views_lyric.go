@@ -13,6 +13,7 @@ import (
 
 // lyricView 是独立「歌词秀」副面板（300×520，浅蓝底 + 当前行居中高亮）。
 func lyricView(cx *core.Scope, st *state) core.Node {
+	touchPalette(st)
 	hideLyric := func() {
 		st.lyricOpen.Set(false)
 		if st.lyric != nil {
@@ -134,10 +135,7 @@ func lyricMeta(st *state) core.Node {
 	}
 }
 
-// lyricStage 是逐行歌词舞台：20 行 × 30pt，当前行（索引 7）居中高亮，
-// 上下各 34pt 渐隐遮罩；点行 seek 与滚轮暂停跟随为原型交互，未在静态骨架落地。
-// lyricStage 是逐行歌词舞台：core.Each 渲染当前曲目歌词，按 st.elapsed 高亮当前行（R10）。
-// 上下各 34pt 渐隐遮罩；滚动跟随当前行居中留 NSGo ScrollTo 后续接入。
+// lyricStage 是逐行歌词舞台：core.Each 渲染当前曲目歌词，按 st.elapsed 高亮当前行（R10）；上下各 34pt 渐隐遮罩，滚动跟随当前行居中。
 func lyricStage(st *state) core.Node {
 	return core.View{
 		TestID: "lqStage",
@@ -179,8 +177,7 @@ func lyricStage(st *state) core.Node {
 	}
 }
 
-// lyricRow 画一行歌词：当前行 15px 粗体白字 + accent 渐变底 + 2px 左条；
-// 已唱 @.26、下一行 @.5、未唱 @.38，随 st.elapsed 动态高亮。
+// lyricRow 画一行歌词：当前行 15px 粗体白字 + accent 渐变底 + 2px 左条；已唱 @.26、下一行 @.5、未唱 @.38，随 st.elapsed 动态高亮。
 func lyricRow(st *state, item func() library.LRCLine, index func() int) core.Node {
 	cur := func() int { return library.CurrentIndex(st.lyricLines.Get(), st.elapsed.Get()) }
 	return core.View{

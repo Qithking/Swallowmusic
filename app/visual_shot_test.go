@@ -13,8 +13,7 @@ import (
 	"swallowmusic/internal/update"
 )
 
-// TestVisualShots 是 P3-2R 临时目检钩子：把四个窗口与拖入两态截到 /tmp/nsgo-visual。
-// 只在 `nsgo test -target macos` 下有像素；headless `go test` 会跳过。
+// TestVisualShots 是 P3-2R 临时目检钩子：把四个窗口与拖入两态截到 /tmp/nsgo-visual。只在 `nsgo test -target macos` 下有像素；headless `go test` 会跳过。
 func TestVisualShots(t *testing.T) {
 	dir := "/tmp/nsgo-visual"
 	if err := os.MkdirAll(dir, 0o755); err != nil {

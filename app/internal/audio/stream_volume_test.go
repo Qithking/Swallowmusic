@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// 音量滑条→增益的平方听觉曲线回归（R03 ③）：
-// 真机反馈「才开一点就比其他应用响」——线性幅度低滑条值衰减不足，须为 v²。
+// 音量滑条→增益的平方听觉曲线回归（R03 ③）；真机反馈「才开一点就比其他应用响」——线性幅度低滑条值衰减不足，须为 v²。
 func TestStreamVolumePerceptualCurve(t *testing.T) {
 	cases := []struct {
 		slider float32

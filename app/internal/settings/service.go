@@ -9,10 +9,7 @@ import (
 	"swallowmusic/internal/storage"
 )
 
-// Service 设置服务，封装 SettingsRepo + 出厂默认。
-//
-// 读走内存缓存、写穿透到 SQLite（R13 ① 即时保存）：设置控件在 StyleFunc 里
-// 频繁读取，逐次查库会拖慢界面响应；缓存由互斥锁保护，可跨协程读取。
+// Service 设置服务：封装 SettingsRepo + 出厂默认，读走内存缓存、写穿透 SQLite（R13 ①），缓存由互斥锁保护可跨协程读取。
 type Service struct {
 	repo *storage.SettingsRepo
 

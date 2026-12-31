@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
@@ -39,6 +40,7 @@ import (
 	"swallowmusic/internal/settings"
 	"swallowmusic/internal/sleep"
 	"swallowmusic/internal/storage"
+	"swallowmusic/internal/theme"
 	"swallowmusic/internal/update"
 )
 
@@ -63,8 +65,7 @@ const (
 // db 是持久层句柄；main 退出前关闭。
 var db *storage.DB
 
-// state 是骨架共享状态：主窗 / 歌词窗 / 设置窗 / mini 面板读同一组 signal，
-// 这本身就是 V3「弹层与主界面状态同步」的验证点。
+// state 是骨架共享状态：主窗 / 歌词窗 / 设置窗 / mini 面板读同一组 signal；这本身就是 V3「弹层与主界面状态同步」的验证点。
 type state struct {
 	scope   *core.Scope
 	playing *core.Signal[bool]
@@ -136,6 +137,11 @@ type state struct {
 	bitInfo        *core.Signal[string]                // 输出协商文案（R06 ①）
 	devList        *core.Signal[[]audio.Device]        // 输出设备列表（R07 ① 响应式）
 	coverData      []byte                              // 当前封面字节（R15）
+	coverKey       string                              // 当前封面的取色缓存键（R02/R13）
+	tokens         theme.ColorTokens                   // 当前曲目取色令牌（R02/R13）
+	palette        *core.Signal[theme.ColorTokens]     // 取色令牌响应式：窗口根订阅后整树刷新
+	colorCache     *storage.ColorCacheRepo             // R02/R13/R14 取色缓存
+	lyricCache     *storage.LyricsCacheRepo            // R10/R14 歌词缓存
 	npSeek         int64                               // seek/不连续跳转计数：强制 Now Playing 重发
 	npLast         npKey                               // 上次 Now Playing 发布签名（防 4Hz 重发布抖动）
 	cover          *core.Signal[[]byte]                // 封面字节响应式（播放窗封面渲染）
@@ -175,8 +181,7 @@ type state struct {
 }
 
 func main() {
-	// V4（malgo 路径）：注意 nsgo 对 macOS/Windows/Linux 构建一律 CGO_ENABLED=0，
-	// 打包版里这里会明确报「不可用」，由 NSGo 自带 purego 枚举兜底（App 里打印）。
+	// V4（malgo 路径）：注意 nsgo 对 macOS/Windows/Linux 构建一律 CGO_ENABLED=0；打包版里这里会明确报「不可用」，由 NSGo 自带 purego 枚举兜底（App 里打印）。
 	names, err := audio.EnumerateDevices()
 	if err != nil {
 		fmt.Printf("[V4] malgo 输出设备枚举: %v\n", err)
@@ -213,6 +218,7 @@ func App(app *core.Scope, st *state) {
 	st.elapsed = core.NewSignal(app, 76*time.Second)
 	st.fav = core.NewSignal(app, false) // 定稿 R02 截图：当前曲目未点亮收藏
 	st.cover = core.NewSignalFunc(app, []byte(nil), bytes.Equal)
+	st.palette = core.NewSignal(app, theme.DefaultTokens())
 	st.pinMain = core.NewSignal(app, false)
 	st.pinList = core.NewSignal(app, false)
 	st.pinLyric = core.NewSignal(app, false)
@@ -301,6 +307,9 @@ func App(app *core.Scope, st *state) {
 		st.ps = player.New(db)
 		st.ls = library.NewService(db)
 		st.setSvc = settings.New(db)
+		st.colorCache = storage.NewColorCacheRepo(db)
+		st.lyricCache = storage.NewLyricsCacheRepo(db)
+		st.pruneLyricCache() // R10/R14：启动清掉失效曲目的歌词缓存
 		// R16：从 settings("hotkeys") 恢复自定义映射（actionID → 组合）。
 		var hk map[string]string
 		if err := st.setSvc.GetInto("hotkeys", &hk); err != nil || hk == nil {
@@ -361,8 +370,7 @@ func App(app *core.Scope, st *state) {
 		st.dbInfo.Set("输出设备已拔出，已回退系统默认设备")
 	})
 
-	// 窗口布局：主窗 + 歌词窗（+10 间隙，顶对齐）居中为一组；设置小窗贴主窗右侧 18；
-	// mini 面板默认贴右上（macOS 菜单栏下方）。
+	// 窗口布局：主窗 + 歌词窗（+10 间隙，顶对齐）居中为一组；设置小窗贴主窗右侧 18；mini 面板默认贴右上（macOS 菜单栏下方）。
 	vf := visibleFrame(app)
 	vw, vh := float64(vf.Size.Width), float64(vf.Size.Height)
 	ox, oy := float64(vf.Origin.X), float64(vf.Origin.Y)
@@ -479,8 +487,7 @@ func App(app *core.Scope, st *state) {
 		st.settings.OnClosing(app, func(c *desktop.WindowClosing) { c.Cancel(); st.settings.Hide() })
 	}
 
-	// R22 更新下载独立弹窗（宽 430，高度随内容自适应 FitContent，上限 updMaxH；初始隐藏；
-	// 不参与磁吸，关闭=隐藏并取消进行中的检查/下载。rev.8：固定 340 高改为自适应）。
+	// R22 更新下载独立弹窗（宽 430，高度随内容自适应 FitContent，上限 updMaxH；初始隐藏；不参与磁吸，关闭=隐藏并取消进行中的检查/下载。rev.8：固定 340 高改为自适应）。
 	st.upd = update.New(updateRepo)
 	st.updPhase = core.NewSignal(app, "idle")
 	st.updRel = core.NewSignal[*update.Release](app, nil)
@@ -816,10 +823,7 @@ func currentTrackIndex(st *state) int {
 	return 0
 }
 
-// npKey Now Playing 发布签名。NSGo 对任何一次 SetNowPlaying 都按新发布处理
-// （重注册 9 个媒体控制目标 + XPC 重写信息中心 + 释放并重解码封面），
-// 假时钟 4Hz 无条件重发会周期性占用主线程——音量拖动卡顿的主因。
-// 系统会在两次发布之间自行推进进度显示（NSGo 文档口径），故仅签名变化才重发。
+// npKey Now Playing 发布签名。NSGo 对任何一次 SetNowPlaying 都按新发布处理；（重注册 9 个媒体控制目标 + XPC 重写信息中心 + 释放并重解码封面）；假时钟 4Hz 无条件重发会周期性占用主线程——音量拖动卡顿的主因。系统会在两次发布之间自行推进进度显示（NSGo 文档口径），故仅签名变化才重发。
 type npKey struct {
 	title, artist, album string
 	track                int64 // 当前曲目 id（同名不同曲也区分）
@@ -907,8 +911,7 @@ func appendDropped(app *core.Scope, st *state, paths []string) {
 	})
 }
 
-// openStorage 打开数据目录下的库并迁移，返回一行状态文本（在引擎 goroutine 里调用）。
-// dir 为空时取平台默认数据目录；测试可注入临时目录以免污染用户数据。
+// openStorage 打开数据目录下的库并迁移，返回一行状态文本（在引擎 goroutine 里调用）。dir 为空时取平台默认数据目录；测试可注入临时目录以免污染用户数据。
 func openStorage(dir string) string {
 	if dir == "" {
 		dir = storage.AppDataDir()
@@ -964,8 +967,7 @@ func shortHome(p string) string {
 	return p
 }
 
-// streamSink 是 UI 层用到的流播放能力集（*audio.StreamPlayer 实现）。
-// headless 测试无 PCM 输出，用假流注入此接口测进度链路。
+// streamSink 是 UI 层用到的流播放能力集（*audio.StreamPlayer 实现）。headless 测试无 PCM 输出，用假流注入此接口测进度链路。
 type streamSink interface {
 	Play() error
 	Pause()
@@ -1116,10 +1118,8 @@ func (st *state) syncFromPlayer() {
 		st.total.Set(time.Duration(t.DurationMS) * time.Millisecond)
 		if t.ID != st.lyricTrackID {
 			st.lyricTrackID = t.ID
-			lines, _ := library.ReadLyric(t.Path)
-			st.lyricLines.Set(lines)
-			st.coverData = library.CoverBytes(t.Path)
-			st.cover.Set(st.coverData)
+			st.loadLyric(t)
+			st.loadCover(t)
 			if t.ID != st.streamTrackID {
 				// 从内核记录的位置起流：启动续播恢复上次进度（R19），普通切歌位置为 0。
 				st.startStreamAt(t, st.ps.Position())
@@ -1136,6 +1136,128 @@ func (st *state) syncFromPlayer() {
 			}
 			st.lyricRef.ScrollTo(core.Point{Y: core.Points(y)}, true)
 		}
+	}
+}
+
+// pruneLyricCache 清掉失效曲目的歌词缓存（R10/R14，失败只记日志不阻断）。
+func (st *state) pruneLyricCache() {
+	if st.lyricCache == nil {
+		return
+	}
+	if _, err := st.lyricCache.PruneStale(); err != nil {
+		log.Printf("storage: %v", err)
+	}
+}
+
+// loadLyric 经 LyricsCacheRepo 读歌词（R10）：命中且指纹一致用缓存，否则读文件并回写。
+func (st *state) loadLyric(t storage.Track) {
+	if st.lyricCache == nil {
+		lines, _ := library.ReadLyric(t.Path)
+		st.lyricLines.Set(lines)
+		return
+	}
+	lrcPath := strings.TrimSuffix(t.Path, filepath.Ext(t.Path)) + ".lrc"
+	fi, statErr := os.Stat(lrcPath)
+	if statErr != nil {
+		_ = st.lyricCache.Evict(t.ID)
+		st.lyricLines.Set(nil)
+		return
+	}
+	entry, err := st.lyricCache.Get(t.ID)
+	if err != nil {
+		log.Printf("storage: %v", err)
+	} else if entry != nil && entry.Path == lrcPath && entry.MTimeMS == fi.ModTime().UnixMilli() &&
+		entry.SizeBytes == fi.Size() && entry.Content != "" {
+		st.lyricLines.Set(library.ParseLRC(entry.Content))
+		return
+	}
+	raw, readErr := os.ReadFile(lrcPath)
+	if readErr != nil {
+		st.lyricLines.Set(nil)
+		return
+	}
+	content := library.DecodeLRC(raw)
+	enc := "UTF-8"
+	if !utf8.Valid(raw) {
+		enc = "GBK"
+	}
+	if putErr := st.lyricCache.Put(&storage.LyricCacheEntry{
+		TrackID: t.ID, Path: lrcPath, MTimeMS: fi.ModTime().UnixMilli(),
+		SizeBytes: fi.Size(), Encoding: enc, Content: content,
+	}); putErr != nil {
+		log.Printf("storage: %v", putErr)
+	}
+	st.lyricLines.Set(library.ParseLRC(content))
+}
+
+// loadCover 读封面字节并驱动取色（R02/R13）：优先 color_cache，未命中后台 MMCQ 后回主线程应用。
+func (st *state) loadCover(t storage.Track) {
+	data := library.CoverBytes(t.Path)
+	st.coverData = data
+	st.cover.Set(data)
+	key := t.CoverHash
+	if key == "" {
+		key = theme.HashCover(data)
+	}
+	st.coverKey = key
+	st.pickCover(data, key)
+}
+
+// pickCover 按「封面取色强调」设置取色：关或无封面回落基线；旧封面结果过期则丢弃。
+func (st *state) pickCover(data []byte, key string) {
+	if len(data) == 0 || !st.cfgBool("colorPick", true) {
+		st.applyTokens(theme.DefaultTokens())
+		return
+	}
+	if st.colorCache != nil {
+		var tok theme.ColorTokens
+		if ok, err := st.colorCache.GetInto(key, &tok); err == nil && ok {
+			st.applyTokens(tok)
+			return
+		}
+	}
+	if st.scope == nil {
+		st.applyTokens(theme.Palette(data))
+		return
+	}
+	go func() {
+		tok := theme.Palette(data)
+		st.scope.Post(func() {
+			if key != st.coverKey { // 已切到别的封面，丢弃过期结果
+				return
+			}
+			st.applyTokens(tok)
+			if st.colorCache != nil {
+				if err := st.colorCache.Put(key, tok); err != nil {
+					log.Printf("storage: %v", err)
+				}
+			}
+		})
+	}()
+}
+
+// applyTokens 热替换运行时 accent 并通知窗口重建（只在主线程调用）。
+func (st *state) applyTokens(tok theme.ColorTokens) {
+	st.tokens = tok
+	applyPalette(tok)
+	if st.palette != nil {
+		st.palette.Set(tok)
+	}
+}
+
+// applyColorPick 即时生效「封面取色强调」（R13 ①）：关→基线，开→按当前封面重取（R02）。
+func (st *state) applyColorPick(on bool) {
+	if !on {
+		st.applyTokens(theme.DefaultTokens())
+		return
+	}
+	st.pickCover(st.coverData, st.coverKey)
+}
+
+// touchPalette 让窗口根订阅取色令牌，取色变化时整树刷新（R02）。
+func touchPalette(st *state) {
+	if st != nil && st.palette != nil {
+		st.palette.Get()
 	}
 }
 
@@ -1295,8 +1417,7 @@ func (st *state) tbAdd() {
 	st.notify("已把 " + strconv.Itoa(len(fresh)) + " 首加入队列（R05 ①）")
 }
 
-// tbRemove 工具条「−」：从当前 tab 列表移除选中曲目（R05）。
-// togglePin 切换窗口置顶（浮于普通窗口之上）。
+// tbRemove 工具条「−」：从当前 tab 列表移除选中曲目（R05）。togglePin 切换窗口置顶（浮于普通窗口之上）。
 func (st *state) togglePin(key string) {
 	var sig *core.Signal[bool]
 	switch key {
@@ -1447,8 +1568,7 @@ func (st *state) tbMoveSel(delta int) {
 	}
 	// player.Move 语义=「移除后插入到 to」：目标直接 i±1（原型 JS 的 +2 是其 splice 锚点差异）
 	_ = st.ps.Move(i, to)
-	// 队列视图若仍按列排序（如标题/时长），上移下移只改播放顺序、界面行不会移动，
-	// 用户看起来像按钮无效；移动后恢复队列默认顺序（position），让结果立即可见。
+	// 队列视图若仍按列排序（如标题/时长），上移下移只改播放顺序、界面行不会移动；用户看起来像按钮无效；移动后恢复队列默认顺序（position），让结果立即可见。
 	resetSort := st.sort.GetUntracked().Column != ""
 	if resetSort {
 		st.sort.Set(storage.Sort{})
@@ -1545,8 +1665,7 @@ func toggleMute(st *state) {
 	st.muted.Set(!st.muted.GetUntracked())
 }
 
-// showMainMenu 在 at 处弹出主菜单（19:45 原型：齿轮触发，并入原 btnMenuMain 职责）。
-// 能接的动作已接（歌词/设置/mini/清空）；视图切换、扫描、收起面板、睡眠定时随 4-B/4-C 落地。
+// showMainMenu 在 at 处弹出主菜单（19:45 原型：齿轮触发，并入原 btnMenuMain 职责）。能接的动作已接（歌词/设置/mini/清空）；视图切换、扫描、收起面板、睡眠定时随 4-B/4-C 落地。
 func showMainMenu(cx *core.Scope, st *state, at core.Point) {
 	lyricOpen := st.lyricOpen.GetUntracked()
 	empty := st.ps == nil || st.ps.Len() == 0
@@ -1695,8 +1814,7 @@ func (st *state) rescanAll() {
 	st.refreshQueue()
 }
 
-// runLibraryTask 在后台线程执行耗时的音乐库操作（扫描/重建），完成后回主线程刷新界面。
-// 同一时刻只允许一个任务（libBusy 非空时忽略新请求），避免重复扫描与 UI 阻塞。
+// runLibraryTask 在后台线程执行耗时的音乐库操作（扫描/重建），完成后回主线程刷新界面。同一时刻只允许一个任务（libBusy 非空时忽略新请求），避免重复扫描与 UI 阻塞。
 func (st *state) runLibraryTask(label string, fn func() string) {
 	if st.libBusy != nil && st.libBusy.GetUntracked() != "" {
 		return
@@ -1710,6 +1828,7 @@ func (st *state) runLibraryTask(label string, fn func() string) {
 		}
 		st.reloadFolders()
 		st.refreshQueue()
+		st.pruneLyricCache() // R10/R14：扫描/重建后清掉失效曲目的歌词缓存
 		if msg != "" {
 			st.notify(msg)
 		}
@@ -1837,9 +1956,7 @@ func sleepAction(st *state) sleep.Action {
 	return sleep.Pause
 }
 
-// R24（rev.9）托盘显示定制：三形态（应用图标 / 当前播放歌曲 / 系统音乐图标）。
-// 文本窗最大 120px（V4-2 修订）；超出窗内循环滚动（24px/s，与曲名跑马灯同速）；
-// 未播放回退应用图标（G6）；非 macOS 文本形态降级音符图标（G9，系统托盘仅图标尺寸）。
+// R24（rev.9）托盘显示定制：三形态（应用图标 / 当前播放歌曲 / 系统音乐图标）。文本窗最大 120px（V4-2 修订）；超出窗内循环滚动（24px/s，与曲名跑马灯同速）；未播放回退应用图标（G6）；非 macOS 文本形态降级音符图标（G9，系统托盘仅图标尺寸）。
 const (
 	trayTextWin     = core.Points(120) // 文本窗宽（V4-2）
 	trayTextPad     = core.Points(12)  // 左右内边距
@@ -1990,8 +2107,7 @@ func (st *state) applyLaunchAtLogin() {
 	desktop.SetLaunchAtLogin(st.scope, st.cfgBool("launchAtLogin", false))
 }
 
-// trayMenu 托盘/菜单栏右键菜单：播放/暂停（合并为同一开关项）、上一首、下一首、
-// 睡眠定时、显示主界面、设置、检查更新、退出。
+// trayMenu 托盘/菜单栏右键菜单：播放/暂停（合并为同一开关项）、上一首、下一首；睡眠定时、显示主界面、设置、检查更新、退出。
 func trayMenu(st *state) []desktop.MenuItem {
 	playing := st.playing.GetUntracked()
 	toggleLabel := "播放"
@@ -2075,8 +2191,7 @@ func (st *state) cancelUpdateIO() {
 	}
 }
 
-// checkUpdates 打开「软件更新」独立弹窗并自动检查（R22 ③；托盘与设置·关于同入口）。
-// 窗内提示与系统通知保留为弹窗外的辅助反馈（05 补充【2026-12-31】调整表 1）。
+// checkUpdates 打开「软件更新」独立弹窗并自动检查（R22 ③；托盘与设置·关于同入口）。窗内提示与系统通知保留为弹窗外的辅助反馈（05 补充【2026-12-31】调整表 1）。
 func (st *state) checkUpdates() { st.showUpdate(true) }
 
 // runUpdateCheck 按「更新源 × 版本通道」检查 GitHub Release，迁移弹窗状态机。
@@ -2132,8 +2247,7 @@ func (st *state) runUpdateCheck() {
 	}()
 }
 
-// startUpdateDownload 下载选中的安装包（R22 ③ 下载态）：进度节流刷新、可取消、
-// 完成后按仓库提供的 .sha256 校验（无校验文件则跳过）。
+// startUpdateDownload 下载选中的安装包（R22 ③ 下载态）：进度节流刷新、可取消；完成后按仓库提供的 .sha256 校验（无校验文件则跳过）。
 func (st *state) startUpdateDownload() {
 	asset := st.updAsset.Get()
 	if st.upd == nil || asset == nil {
@@ -2213,8 +2327,7 @@ func (st *state) startUpdateDownload() {
 	}()
 }
 
-// installUpdate 安装并重启（R22 ③）：macOS 替换 .app 后 open 重启；Windows 拉起安装器；
-// Linux AppImage 自替换；deb 等需管理员权限形态降级为提示并打开安装包位置（V3 口径）。
+// installUpdate 安装并重启（R22 ③）：macOS 替换 .app 后 open 重启；Windows 拉起安装器；Linux AppImage 自替换；deb 等需管理员权限形态降级为提示并打开安装包位置（V3 口径）。
 func (st *state) installUpdate() {
 	asset, path := st.updAsset.Get(), st.updFile
 	if st.upd == nil || asset == nil || path == "" {
@@ -2426,8 +2539,7 @@ func (st *state) clearPreload() {
 	st.preloadNextID = 0
 }
 
-// ensureGaplessNext Gapless 预取：当前曲目播放中预开下一曲解码器喂同一输出流（R06 ②）。
-// 采样率/声道不一致时无法同流无缝，留给到点后的普通切歌。
+// ensureGaplessNext Gapless 预取：当前曲目播放中预开下一曲解码器喂同一输出流（R06 ②）。采样率/声道不一致时无法同流无缝，留给到点后的普通切歌。
 func (st *state) ensureGaplessNext() {
 	if st.ps == nil || st.stream == nil || st.preloadNextID != 0 || !st.gaplessOn() {
 		return

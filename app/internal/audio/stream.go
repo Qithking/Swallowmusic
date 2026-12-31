@@ -16,8 +16,7 @@ type StreamOptions struct {
 	Latency time.Duration // 缓冲时长提示（由设置缓冲帧数换算）
 }
 
-// audioSink StreamPlayer 用到的输出流能力集（接口化便于 headless 注入假流；
-// *core.AudioOutput 原生实现。4-D.5 边界帧回调/回滚回归依赖此 seam，同 4-D.8 streamSink 思路）。
+// audioSink StreamPlayer 用到的输出流能力集（接口化便于 headless 注入假流；*core.AudioOutput 原生实现。4-D.5 边界帧回调/回滚回归依赖此 seam，同 4-D.8 streamSink 思路）。
 type audioSink interface {
 	Start() error
 	Pause()
@@ -25,8 +24,7 @@ type audioSink interface {
 	Position() (int64, time.Time)
 }
 
-// StreamPlayer 流式播放：Decoder → 环形缓冲 → NSGo audio.Output（方案 A，R03/R06）。
-// 预取 goroutine 写 ring，音频线程 render 读，互不阻塞。
+// StreamPlayer 流式播放：Decoder → 环形缓冲 → NSGo audio.Output（方案 A，R03/R06）。预取 goroutine 写 ring，音频线程 render 读，互不阻塞。
 type StreamPlayer struct {
 	decMu sync.Mutex // 保护 dec：prefetch 读、Seek 定位、gapless 换轨串行
 	dec   Decoder
@@ -54,8 +52,7 @@ type StreamPlayer struct {
 	next      Decoder
 	onAdvance func() // 无缝切到下一曲时回调（预取协程触发，调用方自行切回主线程）
 
-	// 无缝换轨的“输出边界”延迟：预取已切到下一曲解码器，但换题/换曲回调
-	// 等输出播到新曲起点帧才触发，避免界面提前 1~2s 跳曲。
+	// 无缝换轨的“输出边界”延迟：预取已切到下一曲解码器，但换题/换曲回调；等输出播到新曲起点帧才触发，避免界面提前 1~2s 跳曲。
 	advMu       sync.Mutex
 	pendCb      func()
 	pendAt      int64
@@ -123,9 +120,7 @@ func (p *StreamPlayer) render(buf []float32) int {
 	return n / max(1, p.Channels())
 }
 
-// SetVolume 设音量滑条位置 0..1（R03 ③）。滑条值经平方听觉曲线换算为输出增益：
-// 线性幅度在低滑条值下响度衰减不足（20% 仍有 −14dB，比常见播放器同位置明显更响），
-// 平方曲线 20% → 0.04 ≈ −28dB，与其他应用口径一致；0 与 1 端点不变。
+// SetVolume 设音量滑条位置 0..1（R03 ③）。滑条值经平方听觉曲线换算为输出增益；线性幅度在低滑条值下响度衰减不足（20% 仍有 −14dB，比常见播放器同位置明显更响）；平方曲线 20% → 0.04 ≈ −28dB，与其他应用口径一致；0 与 1 端点不变。
 func (p *StreamPlayer) SetVolume(v float32) {
 	p.volume.Store(math.Float32bits(gainFromSlider(v)))
 }
@@ -186,8 +181,7 @@ func (p *StreamPlayer) takeNext() (Decoder, func()) {
 	return dec, cb
 }
 
-// tryAdvance Gapless：当前曲解到 EOF 时无缝切到预取的下一曲解码器。
-// 要求同采样率/声道（同一输出流）；不满足则丢弃预取并走普通衔接。
+// tryAdvance Gapless：当前曲解到 EOF 时无缝切到预取的下一曲解码器。要求同采样率/声道（同一输出流）；不满足则丢弃预取并走普通衔接。
 func (p *StreamPlayer) tryAdvance() bool {
 	if !p.gapless.Load() {
 		return false
@@ -224,8 +218,7 @@ func (p *StreamPlayer) tryAdvance() bool {
 		}
 		return true
 	}
-	// 有真实输出流：old 不在此关闭——它转入 retired，关闭点 = firePending（输出播过
-	// 边界帧）。否则 ring 里旧曲尾帧若需回滚（rollbackPending），解码器已死。
+	// 有真实输出流：old 不在此关闭——它转入 retired，关闭点 = firePending（输出播过；边界帧）。否则 ring 里旧曲尾帧若需回滚（rollbackPending），解码器已死。
 	p.advMu.Lock()
 	if p.retired != nil {
 		_ = p.retired.Close() // 极短曲连续换轨的兜底
@@ -369,8 +362,7 @@ func (p *StreamPlayer) Pause() {
 	}
 }
 
-// Seek 跳转（重置缓冲 + 定位解码器）。
-// Seek 清空缓冲并登记请求；真正的 dec.Seek 由 consumeSeek 执行（decMu 串行保护）。
+// Seek 跳转（重置缓冲 + 定位解码器）。Seek 清空缓冲并登记请求；真正的 dec.Seek 由 consumeSeek 执行（decMu 串行保护）。
 func (p *StreamPlayer) Seek(d time.Duration) error {
 	p.rollbackPending() // 未到边界的预取换轨撤回，避免 Seek 落在下一曲解码器
 	p.ring.Reset()

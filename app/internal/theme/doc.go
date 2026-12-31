@@ -1,7 +1,6 @@
 // Package theme 是「封面取色与主题」模块（08 系统设计 二节）：
-// 封面解码与同目录 cover.jpg|png 回退、64px 降采样 + MMCQ 取色、
-// 主题令牌（背景/表面/强调/圆角 6-8-999）与明暗切换、取色缓存读写。
+// 封面解码、64px 降采样 + MMCQ 中位切分取色、主题令牌（accent/hi/deep/渐变）；
+// 取色缓存读写在 internal/storage 的 ColorCacheRepo。
 //
-// 对应 R02、R09、R13、R14，业务逻辑在 P3-4 实现；本包目前只有包声明占位。
-// 首日样张在 app.go 里写死深色基调（背景 #16161a、强调 #2dd4bf）。
+// 对应 R02、R09、R13、R14；app/theme.go 持有静态基线令牌，运行时由取色结果热替换。
 package theme

@@ -7,8 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// 随机按钮回归（真机反馈：播放窗 btnShuffle 点击无效）。
-// 原型 main-v4.js 口径：点击 = shuffle ↔ order 切换，且激活态高亮（.cbtn.on）。
+// 随机按钮回归（真机反馈：播放窗 btnShuffle 点击无效）。原型 main-v4.js 口径：点击 = shuffle ↔ order 切换，且激活态高亮（.cbtn.on）。
 func TestShuffleButtonToggle(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },

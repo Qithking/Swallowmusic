@@ -29,8 +29,7 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-// scanTrack 按 trackColumns 的顺序把一行 tracks 读进 Track。
-// 可空列（NULL）回落为零值：文本为 ""，数值为 0，布尔为 false。
+// scanTrack 按 trackColumns 的顺序把一行 tracks 读进 Track。可空列（NULL）回落为零值：文本为 ""，数值为 0，布尔为 false。
 func scanTrack(s rowScanner) (Track, error) {
 	var t Track
 	err := s.Scan(
@@ -102,8 +101,7 @@ func (n nullBool) Scan(src any) error {
 	return nil
 }
 
-// folderIDArg 把「无归属」(0) 写成 NULL：tracks.folder_id 是外键，
-// 写 0 会撞上不存在的 library_folders(id)=0。AUTOINCREMENT 从 1 起，0 永不合法。
+// folderIDArg 把「无归属」(0) 写成 NULL：tracks.folder_id 是外键；写 0 会撞上不存在的 library_folders(id)=0。AUTOINCREMENT 从 1 起，0 永不合法。
 func folderIDArg(id int64) any {
 	if id == 0 {
 		return nil

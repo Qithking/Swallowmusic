@@ -2,8 +2,7 @@ package audio
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// Player 把一段 PCM 经 NSGo audio.Output 播出（方案 A 出流验证雏形，R03/R06）。
-// Render 回调在音频线程运行：只拷贝、不阻塞、不分配。
+// Player 把一段 PCM 经 NSGo audio.Output 播出（方案 A 出流验证雏形，R03/R06）。Render 回调在音频线程运行：只拷贝、不阻塞、不分配。
 type Player struct {
 	out     *core.AudioOutput
 	pcm     *PCM

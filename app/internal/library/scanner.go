@@ -48,8 +48,7 @@ type Metadata struct {
 	Unsupported          bool
 }
 
-// Scan 读取单个音频文件的元数据（R09）：标签、时长、封面、同名歌词。
-// 不支持格式返回 Unsupported=true 与 ErrUnsupported；损坏/无权限返回 ErrUnreadable。
+// Scan 读取单个音频文件的元数据（R09）：标签、时长、封面、同名歌词。不支持格式返回 Unsupported=true 与 ErrUnsupported；损坏/无权限返回 ErrUnreadable。
 func Scan(path string) (Metadata, error) {
 	var m Metadata
 	format, ok := extFormat[strings.ToLower(filepath.Ext(path))]

@@ -9,14 +9,7 @@ import (
 // AppName 是数据目录用的应用名（08 文档第三节）。
 const AppName = "SwallowMusic"
 
-// AppDataDir 返回本平台的 SQLite 存放目录（R14）：
-//
-//	macOS   ~/Library/Application Support/SwallowMusic
-//	Windows %APPDATA%\SwallowMusic
-//	Linux   ${XDG_DATA_HOME:-~/.local/share}/SwallowMusic
-//
-// 只算路径、不建目录；Open 负责 MkdirAll。环境变量拿不到时回落到家目录，
-// 家目录也没有时回落到当前工作目录，保证总能拿到一个可写的相对路径。
+// AppDataDir 返回本平台 SQLite 存放目录（R14）：macOS ~/Library/Application Support/SwallowMusic、Windows %APPDATA%\SwallowMusic、Linux ${XDG_DATA_HOME:-~/.local/share}/SwallowMusic；只算路径不建目录，环境变量缺失时依次回落家目录与当前目录。
 func AppDataDir() string {
 	root := systemDataRoot()
 	if root == "" {

@@ -13,6 +13,7 @@ import (
 
 // settingsView 是「设置」独立小窗（560×430）：外观组静态版（R13 ①）。
 func settingsView(st *state) core.Node {
+	touchPalette(st)
 	hideSettings := func() {
 		if st.settings != nil {
 			st.settings.Hide()
@@ -280,7 +281,9 @@ func settingsAppearance(st *state) core.Node {
 			})),
 		settingsRow("封面取色强调", "当前行 / 进度 / 歌词高亮 / 时钟 / 频谱色阶用取色 accent，不铺底", false,
 			toggleSwitch("swColorPick", func() bool { return st.cfgBool("colorPick", true) }, func() {
-				st.saveSetting("colorPick", !st.cfgBool("colorPick", true))
+				v := !st.cfgBool("colorPick", true)
+				st.saveSetting("colorPick", v)
+				st.applyColorPick(v) // R13 ①：取色强调即时生效（R02）
 			})),
 		settingsRow("频谱可视化", "常开 / 仅播放时 / 关闭（F1 同效；关闭可省 CPU/内存）", false,
 			microSeg("msegSpectrum", []string{"开", "仅播放", "关"}, func() int { return specIdx(st) }, func(i int) {
@@ -310,8 +313,7 @@ func settingsAppearance(st *state) core.Node {
 	)
 }
 
-// settingsLibrary 音乐库组（R01/R14）：文件夹列表 + 添加 / 重扫 / 重建。
-// 耗时操作走后台任务（libBusy 非空时按钮置灰并显示进度文案），避免点击后界面无响应。
+// settingsLibrary 音乐库组（R01/R14）：文件夹列表 + 添加 / 重扫 / 重建。耗时操作走后台任务（libBusy 非空时按钮置灰并显示进度文案），避免点击后界面无响应。
 func settingsLibrary(st *state) core.Node {
 	busy := func() bool {
 		return st.libBusy != nil && st.libBusy.Get() != ""
@@ -451,8 +453,7 @@ func settingsAudio(st *state) core.Node {
 	)
 }
 
-// deviceSelect 是「输出设备」下拉选择器（R07 ③）：选项 = 系统默认 + 系统设备列表，
-// 当前值随 device 设置与设备枚举实时刷新；选择后立即切换并从原进度续播。
+// deviceSelect 是「输出设备」下拉选择器（R07 ③）：选项 = 系统默认 + 系统设备列表；当前值随 device 设置与设备枚举实时刷新；选择后立即切换并从原进度续播。
 func deviceSelect(st *state) core.Node {
 	items := func() []base.SelectItem {
 		out := []base.SelectItem{{Value: "", Title: "系统默认"}}
@@ -572,8 +573,7 @@ func bufIdxFn(st *state) func() int {
 	}
 }
 
-// settingsHotkeys R16 快捷键组：默认表列表 + 行内录制改绑 + 冲突提示 + 单行/全部恢复默认。
-// 录制键捕获挂在 settings-root 的 OnKeyDown（见 settingsView），Esc 取消。
+// settingsHotkeys R16 快捷键组：默认表列表 + 行内录制改绑 + 冲突提示 + 单行/全部恢复默认。录制键捕获挂在 settings-root 的 OnKeyDown（见 settingsView），Esc 取消。
 func settingsHotkeys(st *state) core.Node {
 	svc := st.keys
 	rows := make([]core.Node, 0, len(svc.Actions())+2)
@@ -670,8 +670,7 @@ func settingsHotkeys(st *state) core.Node {
 	return groupCol("快捷键", rows...)
 }
 
-// hotkeyLabel 组合展示名：macOS 用 ⌃⌥⇧⌘ 符号（修饰序 ctrl/alt/shift/meta + 键名大写），
-// 其余端用 Ctrl+Alt+Shift+Key 大写形。
+// hotkeyLabel 组合展示名：macOS 用 ⌃⌥⇧⌘ 符号（修饰序 ctrl/alt/shift/meta + 键名大写）；其余端用 Ctrl+Alt+Shift+Key 大写形。
 func hotkeyLabel(st *state, combo string) string {
 	if combo == "" {
 		return "—"
@@ -930,8 +929,7 @@ func settingsFoot(st *state, hide func()) core.Node {
 	}
 }
 
-// settingsAbout R21 关于组：应用卡片（图标/名称/当前版本/仓库钮）
-// + 更新源分段（R22 ①）+ 更新版本分段（R22 ②）+ 检查更新（R22 ③）。
+// settingsAbout R21 关于组：应用卡片（图标/名称/当前版本/仓库钮）；+ 更新源分段（R22 ①）+ 更新版本分段（R22 ②）+ 检查更新（R22 ③）。
 func settingsAbout(st *state) core.Node {
 	card := core.View{
 		TestID: "aboutCard",

@@ -6,15 +6,13 @@ import (
 	"strings"
 )
 
-// QueueRepo 读写 queue_items 表。第一期只有一条当前播放队列（03 表二 #6），
-// 整表即该队列，position 从 0 起连续（08 §三）。
+// QueueRepo 读写 queue_items 表。第一期只有一条当前播放队列（03 表二 #6）；整表即该队列，position 从 0 起连续（08 §三）。
 type QueueRepo struct{ db *DB }
 
 // NewQueueRepo 绑定一个已建表的库。
 func NewQueueRepo(db *DB) *QueueRepo { return &QueueRepo{db: db} }
 
-// Load 按 position 升序 join tracks 返回队列里的曲目（R05 ②「排序后按新顺序播放」）。
-// 队列为空返回空切片。
+// Load 按 position 升序 join tracks 返回队列里的曲目（R05 ②「排序后按新顺序播放」）。队列为空返回空切片。
 func (r *QueueRepo) Load() ([]Track, error) {
 	rows, err := r.db.Query(`SELECT ` + trackColumns + ` FROM queue_items qi
 		JOIN tracks t ON t.id = qi.track_id ORDER BY qi.position ASC`)
@@ -59,12 +57,7 @@ func (r *QueueRepo) IDs() ([]int64, error) {
 	return out, nil
 }
 
-// Save 整体写回队列（R05、R14）：单事务里 DELETE 全表，再按传入顺序插 position 0..n-1。
-//
-// 同一曲目允许出现多次（R05 ① 重复拖入同一文件即入队两项），position 是唯一键、
-// track_id 不设唯一约束，与 schema 口径一致。id 非正先行拒绝；track_id 外键
-// （→tracks.id）校验失败则事务整体回滚，原队列一条不动——不会写出半个队列。
-// 传空切片（或 nil）即清空队列（R05 ③）。
+// Save 整体写回队列（R05/R14）：单事务 DELETE 全表后按传入顺序插 position 0..n-1；同一曲目允许多次（track_id 不设唯一约束），id 非正先行拒绝，外键校验失败整体回滚；传空即清空。
 func (r *QueueRepo) Save(ids []int64) error {
 	for i, id := range ids {
 		if id <= 0 {

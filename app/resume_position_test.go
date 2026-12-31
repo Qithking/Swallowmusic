@@ -39,8 +39,7 @@ func writeTestWav(t *testing.T, path string, seconds int) {
 	}
 }
 
-// bootResumeCase 预置库（一首 5s WAV、队列、上次进度 4.2s）后重启 App，
-// 返回 state 与启动时创建的假流；autoPlay 非 nil 时先写入 settings("autoPlay")。
+// bootResumeCase 预置库（一首 5s WAV、队列、上次进度 4.2s）后重启 App；返回 state 与启动时创建的假流；autoPlay 非 nil 时先写入 settings("autoPlay")。
 func bootResumeCase(t *testing.T, autoPlay *bool) (*state, *fakeStream) {
 	t.Helper()
 	dir := tempDataDir(t)  // 库+样本同目录：统一走可降级清理，避免 Windows 外部锁误报

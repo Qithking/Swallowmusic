@@ -2,8 +2,7 @@ package main
 
 import "testing"
 
-// queueEqual 回归测试（时长真机 bug）：显示字段（Dur/Fmt/SR/Kbps/SizeMB/Title…）
-// 变化必须判不等，否则重扫刷新后 signal 不通知、列表停留旧快照。
+// queueEqual 回归测试（时长真机 bug）：显示字段（Dur/Fmt/SR/Kbps/SizeMB/Title…）；变化必须判不等，否则重扫刷新后 signal 不通知、列表停留旧快照。
 func TestQueueEqualDetectsDisplayChange(t *testing.T) {
 	base := fakeTrack{ID: "1", Title: "雪线", Dur: 0, Fmt: "MP3", File: "雪线.mp3"}
 	same := base

@@ -73,9 +73,7 @@ func (r *LyricsCacheRepo) Evict(trackID int64) error {
 	return nil
 }
 
-// PruneStale 清掉「已失效曲目」的歌词缓存（R10、R14）：曲目 stale=1 时 .lrc 也读不到，
-// 缓存留着只会占体积。曲目被删除的情形由 lyrics_cache 的 ON DELETE CASCADE 覆盖，
-// 本方法专门补 stale 这一条路。返回被清掉的条数。
+// PruneStale 清掉「已失效曲目」的歌词缓存（R10、R14）：曲目 stale=1 时 .lrc 也读不到；缓存留着只会占体积。曲目被删除的情形由 lyrics_cache 的 ON DELETE CASCADE 覆盖；本方法专门补 stale 这一条路。返回被清掉的条数。
 func (r *LyricsCacheRepo) PruneStale() (int, error) {
 	res, err := r.db.Exec(`DELETE FROM lyrics_cache
 		WHERE track_id IN (SELECT id FROM tracks WHERE stale = 1)`)
@@ -135,8 +133,7 @@ func (r *ColorCacheRepo) GetInto(coverHash string, out any) (bool, error) {
 	return true, nil
 }
 
-// Put 写入取色结果（按 cover_hash UPSERT）。
-// tokens 传结构体/map 由 encoding/json 编码，传 json.RawMessage 原样存。
+// Put 写入取色结果（按 cover_hash UPSERT）。tokens 传结构体/map 由 encoding/json 编码，传 json.RawMessage 原样存。
 func (r *ColorCacheRepo) Put(coverHash string, tokens any) error {
 	if coverHash == "" {
 		return errors.New("storage: 写取色缓存: cover_hash 为空")

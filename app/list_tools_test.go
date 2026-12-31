@@ -11,8 +11,7 @@ import (
 	"swallowmusic/internal/storage"
 )
 
-// R01②/R05 回归：列头点击排序（同列翻转、跨列重置、ui_state 持久）、
-// 行单击选中（sel 描边 + 工具条解禁）、清空队列二次确认。
+// R01②/R05 回归：列头点击排序（同列翻转、跨列重置、ui_state 持久）；行单击选中（sel 描边 + 工具条解禁）、清空队列二次确认。
 func TestListSortSelectConfirm(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -169,8 +168,7 @@ func TestListSortSelectConfirm(t *testing.T) {
 	}
 }
 
-// 回归（真机反馈）：播放队列需要独立选中状态，避免上移/下移不知道目标行。
-// 当前播放行仍保留 accent 播放样式；被选中时只增强底色/左条，不抢掉播放识别。
+// 回归（真机反馈）：播放队列需要独立选中状态，避免上移/下移不知道目标行。当前播放行仍保留 accent 播放样式；被选中时只增强底色/左条，不抢掉播放识别。
 func TestQueueSelectedRowStyle(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -204,8 +202,7 @@ func TestQueueSelectedRowStyle(t *testing.T) {
 		t.Fatalf("当前播放行不应被选中态改变：得 %#v", got)
 	}
 
-	// 单击当前播放行：仍保持播放行识别，但选中态应可见（更强的 accent 底）。
-	// 用队列页签重置双击计数，避免标题栏中心被列表「分离」悬浮钮遮挡。
+	// 单击当前播放行：仍保持播放行识别，但选中态应可见（更强的 accent 底）。用队列页签重置双击计数，避免标题栏中心被列表「分离」悬浮钮遮挡。
 	win.Press("id:tabQueue")
 	app.Settle()
 	time.Sleep(400 * time.Millisecond)
@@ -288,9 +285,7 @@ func TestToolbarMoveRemove(t *testing.T) {
 	}
 }
 
-// 回归（真机反馈「播放队列时点击上移下移按钮无效」）：队列按标题排序时，
-// 上移下移虽然改了播放队列，但列表仍按标题排序显示，行不会动。
-// 修复：队列内移动后恢复默认队列顺序（position），界面行随上移/下移可见变化。
+// 回归（真机反馈「播放队列时点击上移下移按钮无效」）：队列按标题排序时；上移下移虽然改了播放队列，但列表仍按标题排序显示，行不会动。修复：队列内移动后恢复默认队列顺序（position），界面行随上移/下移可见变化。
 func TestToolbarMoveVisibleWhenSortedByColumn(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },

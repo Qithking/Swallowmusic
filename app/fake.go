@@ -30,8 +30,7 @@ type fakeTrack struct {
 	Fav         bool // 已收藏（音乐库/收藏标记）
 }
 
-// queueTracks 精确对齐原型 queue = ['t01','t03','t05','t02','t14','t08','t11']
-// 与 R02 定稿截图（副行采样/码率/体积、格式徽标、时长）。
+// queueTracks 精确对齐原型 queue = ['t01','t03','t05','t02','t14','t08','t11']；与 R02 定稿截图（副行采样/码率/体积、格式徽标、时长）。
 var queueTracks = []fakeTrack{
 	{ID: "t01", Title: "夜航", Artist: "陈屿", Album: "潮间带", Year: 2023, Dur: 251, Fmt: "FLAC", SR: 96000, Kbps: 2580, SizeMB: 80.95, File: "夜航.flac", BadgeColor: 0x3564A2, CurrentSong: true},
 	{ID: "t03", Title: "雪线以上", Artist: "周迟", Album: "高海拔录音", Year: 2024, Dur: 314, Fmt: "FLAC", SR: 192000, Kbps: 5161, SizeMB: 202.57, File: "雪线以上.flac", BadgeColor: 0x3564A2},

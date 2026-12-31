@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// 高频路径（音量拖动/tick）不得重写队列表：真机反馈「声音拖动卡顿」根因是
-// 每个 pan 事件 persist() 全表 DELETE + N×INSERT。rowid 不变即证明无整表重写。
+// 高频路径（音量拖动/tick）不得重写队列表：真机反馈「声音拖动卡顿」根因是；每个 pan 事件 persist() 全表 DELETE + N×INSERT。rowid 不变即证明无整表重写。
 func TestVolumeDragDoesNotRewriteQueue(t *testing.T) {
 	s, ids, db := newTestService(t, 3)
 	q := append(append([]int64{}, ids...), ids[0]) // 含重复项，贴近真实队列

@@ -82,8 +82,7 @@ func mustID(t *testing.T, db *DB, path string) int64 {
 	return id
 }
 
-// wantPath 是斜杠字面路径经 FolderRepo.Add 的 filepath.Clean 规范化后应落库的形态。
-// Windows 上 Clean("/Music/Pop") = "\Music\Pop"（原生分隔符属预期行为，CI 教训是断言不得写死斜杠）。
+// wantPath 是斜杠字面路径经 FolderRepo.Add 的 filepath.Clean 规范化后应落库的形态。Windows 上 Clean("/Music/Pop") = "\Music\Pop"（原生分隔符属预期行为，CI 教训是断言不得写死斜杠）。
 func wantPath(p string) string { return filepath.Clean(p) }
 
 func countRows(t *testing.T, db *DB, table string) int {
@@ -155,8 +154,7 @@ func intsToWords(xs []int64) []string {
 	return out
 }
 
-// setFavTime 把收藏时间钉成给定值——毫秒时钟在同一批 Add 里会同值，
-// 排序断言必须自己控制时间戳才有意义。
+// setFavTime 把收藏时间钉成给定值——毫秒时钟在同一批 Add 里会同值；排序断言必须自己控制时间戳才有意义。
 func setFavTime(t *testing.T, db *DB, trackID, ms int64) {
 	t.Helper()
 	if _, err := db.Exec(`UPDATE favs SET added_at = ? WHERE track_id = ?`, ms, trackID); err != nil {

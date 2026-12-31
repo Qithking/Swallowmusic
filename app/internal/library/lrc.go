@@ -34,8 +34,7 @@ func DecodeLRC(raw []byte) string {
 	return string(raw)
 }
 
-// ParseLRC 解析 LRC 文本为按时间升序的行（R10）。支持一行多个时间标签共用同一文本；
-// 无时间标签的行（元信息 / 纯文本）忽略。
+// ParseLRC 解析 LRC 文本为按时间升序的行（R10）。支持一行多个时间标签共用同一文本；无时间标签的行（元信息 / 纯文本）忽略。
 func ParseLRC(text string) []LRCLine {
 	var out []LRCLine
 	for _, line := range strings.Split(text, "\n") {

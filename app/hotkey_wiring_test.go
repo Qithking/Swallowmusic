@@ -8,10 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-// R16 加固回归（BUG c_4at0th）：裸方向键用 KeyNotEditing 绑定——
-// ① 默认（无输入聚焦）right 触发 seek；
-// ② 聚焦文本输入（quickInput）时方向键是编辑键，让位输入，不 seek（KeyNotEditing 语义）；
-// ③ 改绑 h6→k 后：k 生效、旧组合 right no-op（映射查表，无 stale 双触发）。
+// R16 加固回归（BUG c_4at0th）：裸方向键用 KeyNotEditing 绑定——① 默认（无输入聚焦）right 触发 seek；② 聚焦文本输入（quickInput）时方向键是编辑键，让位输入，不 seek（KeyNotEditing 语义）；③ 改绑 h6→k 后：k 生效、旧组合 right no-op（映射查表，无 stale 双触发）。
 func TestArrowSeekNotEditing(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -69,8 +66,7 @@ func TestArrowSeekNotEditing(t *testing.T) {
 	}
 }
 
-// 默认表全链路触发抽查（h1 播停 / h9 模式循环 / h12 列表显隐 / h8 静音）。
-// 无输入聚焦时（默认焦点 = 无/窗口）KeyNotEditing 与 KeyAuto 均放行。
+// 默认表全链路触发抽查（h1 播停 / h9 模式循环 / h12 列表显隐 / h8 静音）。无输入聚焦时（默认焦点 = 无/窗口）KeyNotEditing 与 KeyAuto 均放行。
 func TestHotkeyDefaultsDispatch(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },

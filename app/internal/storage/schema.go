@@ -1,8 +1,6 @@
 package storage
 
-// baselineDDL 是 08 系统设计第三节的十张表（表名与关键列名与文档一致，
-// 约束按文档：path 唯一、play_state 单行、外键级联清理）。
-// 次要列（如封面尺寸、规范化搜索键）后续按需要在 migrations 里补。
+// baselineDDL 是 08 系统设计第三节的十张表（表名与关键列名与文档一致；约束按文档：path 唯一、play_state 单行、外键级联清理）。次要列（如封面尺寸、规范化搜索键）后续按需要在 migrations 里补。
 var baselineDDL = []string{
 	// R01 音乐库文件夹
 	`CREATE TABLE IF NOT EXISTS library_folders (

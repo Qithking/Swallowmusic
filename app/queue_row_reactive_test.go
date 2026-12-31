@@ -2,9 +2,7 @@ package main
 
 import "testing"
 
-// 回归（2026-12-30）：播放行样式只能出现在当前播放曲目上。
-// core.Each 按曲目 id 复用行节点，行内必须响应式读取 item()/index()，
-// 切歌后旧行要恢复普通样式、新当前行要变为播放样式。
+// 回归（2026-12-30）：播放行样式只能出现在当前播放曲目上。core.Each 按曲目 id 复用行节点，行内必须响应式读取 item()/index()；切歌后旧行要恢复普通样式、新当前行要变为播放样式。
 func TestQueueRowPlayingStyleFollowsCurrentTrack(t *testing.T) {
 	st, app, win := newCRApp(t)
 	app.Settle()

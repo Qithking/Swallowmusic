@@ -20,16 +20,13 @@ const (
 	ViewFavs    View = "favs"
 )
 
-// Sort 排序键 + 方向；Column 必须落在 SortColumns 的白名单里，否则 Query 报
-// ErrUnknownSortColumn——排序列只取白名单常量、绝不拼用户输入，
-// 这是 Query 防注入的半边（另半边是搜索词参数化）。
+// Sort 排序键 + 方向；Column 必须落在 SortColumns 的白名单里，否则 Query 报；ErrUnknownSortColumn——排序列只取白名单常量、绝不拼用户输入；这是 Query 防注入的半边（另半边是搜索词参数化）。
 type Sort struct {
 	Column string
 	Desc   bool
 }
 
-// QuerySpec 一次列表查询：视图 + 搜索词 + 排序 + 分页。
-// 零值可用：视图空按 library，Sort 为零用该视图默认排序，Limit<=0 不限条数。
+// QuerySpec 一次列表查询：视图 + 搜索词 + 排序 + 分页。零值可用：视图空按 library，Sort 为零用该视图默认排序，Limit<=0 不限条数。
 type QuerySpec struct {
 	View   View
 	Search string // 对 title/artist/album 做参数化 LIKE '%…%'（R01 ②）
@@ -38,8 +35,7 @@ type QuerySpec struct {
 	Offset int
 }
 
-// 排序白名单：对外的键 → 三个视图各自的 SQL 片段。
-// "added"/"position" 按视图取义：库=入库时间、队列=入队位置、收藏=收藏时间。
+// 排序白名单：对外的键 → 三个视图各自的 SQL 片段。"added"/"position" 按视图取义：库=入库时间、队列=入队位置、收藏=收藏时间。
 var sortWhitelist = map[string]struct{ library, queue, favs string }{
 	"title":        {"t.title", "t.title", "t.title"},
 	"artist":       {"t.artist", "t.artist", "t.artist"},
@@ -80,8 +76,7 @@ type TrackRepo struct{ db *DB }
 // NewTrackRepo 绑定一个已建表的库。
 func NewTrackRepo(db *DB) *TrackRepo { return &TrackRepo{db: db} }
 
-// upsertTrackSQL 按 path 唯一键插入或整行覆盖（R01 ④「再次扫描不产生重复条目」）。
-// 曲目重新出现即恢复：stale 恒写 0。已存在行的 id 不受传入结构体的 id 影响。
+// upsertTrackSQL 按 path 唯一键插入或整行覆盖（R01 ④「再次扫描不产生重复条目」）。曲目重新出现即恢复：stale 恒写 0。已存在行的 id 不受传入结构体的 id 影响。
 const upsertTrackSQL = `INSERT INTO tracks (
 		folder_id, path, title, artist, album, year, track_no, duration_ms, format,
 		sample_rate, bit_depth, bitrate_kbps, size_bytes, cover_kind, cover_hash,
@@ -108,11 +103,7 @@ const upsertTrackSQL = `INSERT INTO tracks (
 		unsupported  = excluded.unsupported,
 		indexed_at   = excluded.indexed_at`
 
-// UpsertBatch 在单个事务里批量写入扫描结果（R01 ④），按 path 唯一键 upsert。
-//
-// 计数口径：added = 本批次中此前不在库里的去重路径数（批内重复 path 只算一次新增），
-// updated = len(tracks) − added，即落到已有行上的写入次数（含批内重复）。
-// 空批次返回 (0, 0, nil)；任一条失败整体回滚，不留半截索引。
+// UpsertBatch 在单个事务里批量写入扫描结果（R01 ④），按 path 唯一键 upsert。计数口径：added = 本批次中此前不在库里的去重路径数（批内重复 path 只算一次新增）；updated = len(tracks) − added，即落到已有行上的写入次数（含批内重复）。空批次返回 (0, 0, nil)；任一条失败整体回滚，不留半截索引。
 func (r *TrackRepo) UpsertBatch(tracks []Track) (added, updated int, err error) {
 	if len(tracks) == 0 {
 		return 0, 0, nil
@@ -174,9 +165,7 @@ func (r *TrackRepo) UpsertBatch(tracks []Track) (added, updated int, err error) 
 	return added, len(tracks) - added, nil
 }
 
-// existingPaths 查出这批路径里已经在库中的那些。
-// 路径集合作为一个 JSON 参数交给 json_each 展开，避开 SQLite 的绑定变量个数上限
-// （整库重扫时一次可能上千条路径）。
+// existingPaths 查出这批路径里已经在库中的那些。路径集合作为一个 JSON 参数交给 json_each 展开，避开 SQLite 的绑定变量个数上限；（整库重扫时一次可能上千条路径）。
 func (r *TrackRepo) existingPaths(paths []string) (map[string]bool, error) {
 	blob, err := json.Marshal(paths)
 	if err != nil {
@@ -215,10 +204,7 @@ func (r *TrackRepo) Get(id int64) (Track, error) {
 	return t, nil
 }
 
-// Query 列表页查询（R01 ②、R05、R14）：视图 + 搜索 + 排序 + 分页。
-// 音乐库视图滤掉 stale=1 的失效条目（R01「文件消失标记失效」）；队列/收藏视图
-// 按各自关联表返回全部行——失效曲目仍会出现在队列里（UI 置灰），取舍交上层。
-// 无匹配行返回空切片而非 nil，调用方可直接 range。
+// Query 列表页查询（R01 ②、R05、R14）：视图 + 搜索 + 排序 + 分页。音乐库视图滤掉 stale=1 的失效条目（R01「文件消失标记失效」）；队列/收藏视图；按各自关联表返回全部行——失效曲目仍会出现在队列里（UI 置灰），取舍交上层。无匹配行返回空切片而非 nil，调用方可直接 range。
 func (r *TrackRepo) Query(q QuerySpec) ([]Track, error) {
 	sqlText, args, err := r.buildQuery(q)
 	if err != nil {
@@ -244,8 +230,7 @@ func (r *TrackRepo) Query(q QuerySpec) ([]Track, error) {
 	return out, nil
 }
 
-// Count 与 Query 同口径的行数（分页控件用），忽略 QuerySpec 的 Limit/Offset，
-// 但分页参数非法时同样报 ErrInvalidPaging，免得把坏参数静默吃掉。
+// Count 与 Query 同口径的行数（分页控件用），忽略 QuerySpec 的 Limit/Offset；但分页参数非法时同样报 ErrInvalidPaging，免得把坏参数静默吃掉。
 func (r *TrackRepo) Count(q QuerySpec) (int, error) {
 	if q.Limit < 0 || q.Offset < 0 {
 		return 0, fmt.Errorf("storage: limit=%d offset=%d: %w", q.Limit, q.Offset, ErrInvalidPaging)
@@ -263,8 +248,7 @@ func (r *TrackRepo) Count(q QuerySpec) (int, error) {
 	return n, nil
 }
 
-// buildQuery 把 QuerySpec 编成 SQL 与参数。返回的 SQL 里唯一的可变标识符
-// 来自 sortWhitelist / 视图常量，其余全部是 ? 占位。
+// buildQuery 把 QuerySpec 编成 SQL 与参数。返回的 SQL 里唯一的可变标识符；来自 sortWhitelist / 视图常量，其余全部是 ? 占位。
 func (r *TrackRepo) buildQuery(q QuerySpec) (string, []any, error) {
 	view := q.View
 	if view == "" {
@@ -352,13 +336,7 @@ func (q QuerySpec) sortSQL(view View) (string, error) {
 	return expr + " " + dir + ", t.id " + dir, nil
 }
 
-// MarkStaleByAbsence 增量扫描收尾（R01「扫描增量更新：文件消失标记失效」、R14）：
-// 把该文件夹下本次未出现、且尚未失效（stale=0）的曲目置 stale=1，返回本次置位数
-// （重复扫描不重复计数）。重新出现由 UpsertBatch 把 stale 写回 0。
-//
-// folderID <= 0 表示「无归属曲目」那一批（拖入 / 打开方式进来的，folder_id IS NULL）。
-// seen 为空按「该范围内一首都没见到」处理，会把该范围的曲目全量置失效——
-// 调用方只在确认目录确实不可访问时传空集合。
+// MarkStaleByAbsence 增量扫描收尾（R01/R14）：把该范围内本次未出现且 stale=0 的曲目置 stale=1 并返回置位数（重复扫描不重复计数）；folderID<=0 表示无归属曲目那批，seen 为空按「全量未见」处理，调用方仅在目录确实不可访问时传空。
 func (r *TrackRepo) MarkStaleByAbsence(folderID int64, seen map[string]bool) (int, error) {
 	paths := make([]string, 0, len(seen))
 	for p := range seen {
@@ -413,8 +391,7 @@ func (r *TrackRepo) ClearStale(id int64) error {
 	return nil
 }
 
-// escapeLike 转义搜索词里的 LIKE 通配符与转义符，让用户输入的 % _ \ 按字面匹配，
-// 与 buildQuery 里的 ESCAPE '\' 子句配对。
+// escapeLike 转义搜索词里的 LIKE 通配符与转义符，让用户输入的 % _ \ 按字面匹配；与 buildQuery 里的 ESCAPE '\' 子句配对。
 func escapeLike(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return r.Replace(s)

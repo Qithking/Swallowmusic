@@ -24,12 +24,10 @@ const driverName = "sqlite"
 // DBFile 是数据库文件名（R14）。
 const DBFile = "swallowmusic.db"
 
-// SchemaVersion 是当前基线模式版本，写进 schema_meta.schema_version（R14 ②）。
-// 之后加字段就在 migrations 里追加一步，并把这里 +1。
+// SchemaVersion 是当前基线模式版本，写进 schema_meta.schema_version（R14 ②）。之后加字段就在 migrations 里追加一步，并把这里 +1。
 const SchemaVersion = 1
 
-// DB 是一个已打开、已建表的 SQLite 连接。
-// 内嵌 *sql.DB，调用方直接 db.Exec / db.Query 即可。
+// DB 是一个已打开、已建表的 SQLite 连接。内嵌 *sql.DB，调用方直接 db.Exec / db.Query 即可。
 type DB struct {
 	*sql.DB
 
@@ -37,8 +35,7 @@ type DB struct {
 	path string
 }
 
-// Open 在 dataDir 下创建目录并打开 swallowmusic.db（不存在则新建），
-// 随后自动执行 Migrate。dataDir 为空时回落到 AppDataDir()。
+// Open 在 dataDir 下创建目录并打开 swallowmusic.db（不存在则新建）；随后自动执行 Migrate。dataDir 为空时回落到 AppDataDir()。
 func Open(dataDir string) (*DB, error) {
 	if dataDir == "" {
 		dataDir = AppDataDir()
@@ -75,8 +72,7 @@ func (db *DB) Path() string { return db.path }
 // Dir 返回数据目录。
 func (db *DB) Dir() string { return db.dir }
 
-// Migrate 建出 08 文档第三节的十张表（幂等），并把 schema_meta.schema_version
-// 写成 SchemaVersion。已有库按版本号一步步升级（R14 ②）。
+// Migrate 建出 08 文档第三节的十张表（幂等），并把 schema_meta.schema_version；写成 SchemaVersion。已有库按版本号一步步升级（R14 ②）。
 func (db *DB) Migrate() error {
 	current, err := db.schemaVersion()
 	if err != nil {
@@ -147,10 +143,7 @@ type RebuildResult struct {
 	Reason     string // 检查失败原因摘要（未重建时为空）
 }
 
-// CheckAndRebuild 启动完整性检查（R14 ②）：PRAGMA quick_check 不通过时，
-// 关闭当前连接、把损坏文件（含 -wal/-shm）改名为 *.corrupt-<ts> 备份，
-// 重建空库并重新迁移，返回重建提示所需信息。
-// 库健康时返回 {Rebuilt:false}，不做任何文件操作。
+// CheckAndRebuild 启动完整性检查（R14 ②）：PRAGMA quick_check 不通过时；关闭当前连接、把损坏文件（含 -wal/-shm）改名为 *.corrupt-<ts> 备份；重建空库并重新迁移，返回重建提示所需信息。库健康时返回 {Rebuilt:false}，不做任何文件操作。
 func (db *DB) CheckAndRebuild() (RebuildResult, error) {
 	var ok string
 	err := db.QueryRow(`PRAGMA quick_check`).Scan(&ok)

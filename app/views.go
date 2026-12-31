@@ -14,6 +14,7 @@ import (
 
 // mainView 是主窗（磁吸组合 frame0，03 #10/#16）：尺寸与布局随组合与方位动态变化。
 func mainView(cx *core.Scope, st *state) core.Node {
+	touchPalette(st)
 	return core.View{
 		TestID: "main-root",
 		StyleFunc: func() core.Style {
@@ -260,9 +261,7 @@ func lyricColumn(st *state, edge string) core.Node {
 	}
 }
 
-// listView 是列表区域独立窗（分离态，03 #10）：自带标题栏 + panelList。
-// 并排态（list+lyric 同组且未并入主窗）：按 lyric.edge 动态组合（上下左右皆可）。
-// listWindowLayout 列表窗当前布局外框尺寸与方向（与 listRegionChildren 拼接严格一致）。
+// listView 是列表区域独立窗（分离态，03 #10）：自带标题栏 + panelList。并排态（list+lyric 同组且未并入主窗）：按 lyric.edge 动态组合（上下左右皆可）。listWindowLayout 列表窗当前布局外框尺寸与方向（与 listRegionChildren 拼接严格一致）。
 func (st *state) listWindowLayout() (core.Points, core.Points, core.FlexDirection) {
 	g := st.dockGroups.Get()
 	lS := st.segSizeOf(regionList)
@@ -281,6 +280,7 @@ func (st *state) listWindowLayout() (core.Points, core.Points, core.FlexDirectio
 }
 
 func listView(cx *core.Scope, st *state) core.Node {
+	touchPalette(st)
 	return core.View{
 		TestID: "list-root",
 		StyleFunc: func() core.Style {
@@ -426,9 +426,7 @@ func clearConfirmDialog(cx *core.Scope, st *state) core.Node {
 	}}
 }
 
-// statusHooks 是 V4/V5/R14 的可观测状态文本（原型外的验证钩子）。
-// 绝对定位贴在左上角、整组透明度 0 且不接指针；不加 Overflow Hidden/DisplayNone，
-// 这样 nsgotest.Find 仍能读到文本与面积。
+// statusHooks 是 V4/V5/R14 的可观测状态文本（原型外的验证钩子）。绝对定位贴在左上角、整组透明度 0 且不接指针；不加 Overflow Hidden/DisplayNone；这样 nsgotest.Find 仍能读到文本与面积。
 func statusHooks(st *state) core.Node {
 	hookStyle := core.Style{FontSize: 9, LineHeight: 10, Color: core.RGB(cText1)}
 	return core.View{
@@ -730,12 +728,13 @@ func drawSpectrum(d *core.Drawing, size core.Size, st *state) {
 	// 底部基线（TTPlayer 式 1px）。
 	d.SetFillColor(core.RGBA(0x3C424E, 0.10)).FillRect(0, base, w, 1)
 
+	ramp := accentRamp()
 	grad := core.CanvasLinear(0, base, 0, base-areaH,
-		core.GradientStop{Offset: 0, Color: core.RGB(0x1B6E5F)},
-		core.GradientStop{Offset: 0.45, Color: core.RGB(0x2F9E8F)},
-		core.GradientStop{Offset: 0.72, Color: core.RGB(0x5FD9C6)},
-		core.GradientStop{Offset: 0.90, Color: core.RGB(0x8FE8DA)},
-		core.GradientStop{Offset: 1, Color: core.RGB(0xD8F8F2)},
+		core.GradientStop{Offset: 0, Color: core.RGB(ramp[0])},
+		core.GradientStop{Offset: 0.45, Color: core.RGB(ramp[1])},
+		core.GradientStop{Offset: 0.72, Color: core.RGB(ramp[2])},
+		core.GradientStop{Offset: 0.90, Color: core.RGB(ramp[3])},
+		core.GradientStop{Offset: 1, Color: core.RGB(ramp[4])},
 	)
 	vals := make([]float32, n)
 	d.SetAlpha(0.14).SetFillGradient(grad)
@@ -854,8 +853,7 @@ func nowInfo(st *state) core.Node {
 							},
 						},
 					},
-					// 第二行：艺术家 · 专辑 · 年份（原型用 Span 分色；NSGo 无头模型不展开 Span.ContentFunc，
-					// 这里用两个 Text 拼一行，颜色口径与原型一致）。
+					// 第二行：艺术家 · 专辑 · 年份（原型用 Span 分色；NSGo 无头模型不展开 Span.ContentFunc；这里用两个 Text 拼一行，颜色口径与原型一致）。
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0)},
 						Children: []core.Node{
@@ -1343,9 +1341,7 @@ func rowTitle(t fakeTrack) string {
 	return fmt.Sprintf("%s - %s", t.Title, t.Artist)
 }
 
-// queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。
-// 行节点按曲目 id 复用（core.Each），所以所有随曲目/序号/播放态变化的内容都必须
-// 通过 item()/index() 与 StyleFunc/ContentFunc/Show 响应式读取，避免闭包捕获旧值。
+// queueRow 是曲目双行条目（当前行用 4 根均衡器条 + accent 浅底 + 2px 左条）。行节点按曲目 id 复用（core.Each），所以所有随曲目/序号/播放态变化的内容都必须；通过 item()/index() 与 StyleFunc/ContentFunc/Show 响应式读取，避免闭包捕获旧值。
 func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 	id := item().ID
 
@@ -1535,8 +1531,7 @@ func queueRow(item func() fakeTrack, index func() int, st *state) core.Node {
 
 	return core.View{
 		TestID: "row-" + id,
-		// 选中行使用独立浅蓝底 + 灰蓝左条，不再用描边；播放行仍保留 accent 样式。
-		// selID 记录单击目标，供底部工具条移除/上移/下移明确作用对象。
+		// 选中行使用独立浅蓝底 + 灰蓝左条，不再用描边；播放行仍保留 accent 样式。selID 记录单击目标，供底部工具条移除/上移/下移明确作用对象。
 		StyleFunc: rowStyle,
 		OnPress: func(e core.PressEvent) {
 			if st.ps == nil {
@@ -1847,8 +1842,7 @@ func trayIcon(cx *core.Scope, st *state) core.Node {
 			Width: core.Pt(30), Height: core.Pt(22),
 		},
 		Children: []core.Node{
-			// 用户指定（2026-12-29 18:40）：托盘用 swallow_music_icon.svg 完整版图标（彩色），
-			// 内嵌 @3x PNG 缩至菜单栏高（保持纵横比）。
+			// 用户指定（2026-12-29 18:40）：托盘用 swallow_music_icon.svg 完整版图标（彩色）；内嵌 @3x PNG 缩至菜单栏高（保持纵横比）。
 			core.Image{
 				Source:         core.ImageSource{Data: trayMarkPNG},
 				ElementsHidden: true,
@@ -1892,9 +1886,7 @@ func trayMusicView(cx *core.Scope) core.Node {
 	}
 }
 
-// traySongView R24②：「歌名 - 艺人名」文本窗 ≤120px（V4-2）。
-// 循环滚动＝双份文本 + 32px 间隔整体左移，滚过一份宽度即首尾对齐无缝衔接；
-// 偏移由 trayScroll 信号驱动（app.go startTrayLoop），暂停/不超出时偏移恒 0＝静止。
+// traySongView R24②：「歌名 - 艺人名」文本窗 ≤120px（V4-2）。循环滚动＝双份文本 + 32px 间隔整体左移，滚过一份宽度即首尾对齐无缝衔接；偏移由 trayScroll 信号驱动（app.go startTrayLoop），暂停/不超出时偏移恒 0＝静止。
 func traySongView(cx *core.Scope, st *state) core.Node {
 	text := func() core.Node {
 		return core.Text{

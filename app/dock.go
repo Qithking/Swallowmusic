@@ -41,8 +41,7 @@ const (
 	detachDist    = snapDist * 2 // 并排组拆组阈值：被拖开超此间距即解散
 )
 
-// applyFrame 记录并应用窗口几何（frames 表是拖拽/吸附的唯一几何事实源：
-// headless 的 Window.Frame() 不可靠，真机也避免与系统读回时序打架）。
+// applyFrame 记录并应用窗口几何（frames 表是拖拽/吸附的唯一几何事实源；headless 的 Window.Frame() 不可靠，真机也避免与系统读回时序打架）。
 func (st *state) applyFrame(key string, f desktop.WindowFrame) {
 	if st.frames == nil {
 		st.frames = map[string]desktop.WindowFrame{}
@@ -262,11 +261,7 @@ func (st *state) snapRelease(key string) bool {
 	return true
 }
 
-// snapAtRelease 对释放位置做一次吸附判定（用户规则 2026-12-29，对称吸附）：
-//
-//	· 列表窗 → 吸主窗；列表独立且歌词也独立时，拖近歌词窗 → 成 [list,lyric] 并排组
-//	· 歌词窗 → 与列表并排时整组可吸主窗；列表在主窗时吸主窗；
-//	  列表独立时吸列表窗成并排组；不得脱离列表单独吸主窗。
+// snapAtRelease 对释放位置做一次吸附判定（用户规则 2026-12-29，对称吸附）；· 列表窗 → 吸主窗；列表独立且歌词也独立时，拖近歌词窗 → 成 [list,lyric] 并排组；· 歌词窗 → 与列表并排时整组可吸主窗；列表在主窗时吸主窗；列表独立时吸列表窗成并排组；不得脱离列表单独吸主窗。
 func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 	g := st.dockGroups.GetUntracked()
 	region := map[string]string{"list": regionList, "lyric": regionLyric}[key]
@@ -340,8 +335,7 @@ func (st *state) snapAtRelease(key string) (snapTarget, bool) {
 	return snapTarget{}, false
 }
 
-// snapAtMainRelease 拖主窗松手判定（03 #21）：仅允许把贴近主窗的独立列表（或列表+歌词并排组）
-// 并入主窗（①/④），或列表已在主窗时把贴近的独立歌词并入主窗（②）；禁止主窗单独吸歌词。
+// snapAtMainRelease 拖主窗松手判定（03 #21）：仅允许把贴近主窗的独立列表（或列表+歌词并排组）；并入主窗（①/④），或列表已在主窗时把贴近的独立歌词并入主窗（②）；禁止主窗单独吸歌词。
 func (st *state) snapAtMainRelease() (snapTarget, bool) {
 	g := st.dockGroups.GetUntracked()
 	mainF := st.currentFrame("main")
@@ -376,8 +370,7 @@ func (st *state) watchDock() {
 	})
 }
 
-// dockWatchTick 观察一拍（纯步进）：主窗/列表/歌词三窗实时位置同步进 frames（尺寸由 markAppMove 维护）；
-// 仅「本窗左键按住期间发生位移，随后左键松开」才触发 snapRelease（真·释放才判，过程零干预）。
+// dockWatchTick 观察一拍（纯步进）：主窗/列表/歌词三窗实时位置同步进 frames（尺寸由 markAppMove 维护）；仅「本窗左键按住期间发生位移，随后左键松开」才触发 snapRelease（真·释放才判，过程零干预）。
 func (st *state) dockWatchTick() {
 	if st.watching == nil {
 		st.watching = map[string]bool{}
@@ -440,8 +433,7 @@ func (st *state) dockWatchTick() {
 		st.watching[key+".held"] = false
 		st.watching[key+".moving"] = false
 		if !released && st.watching[key+".dragging"] {
-			// 按键回报滞后（headless/事件丢失时 MouseUp 后仍报 held）：上一观察态为
-			// 「按住+移动」、本拍已不按住 → 同样按松手处理，磁吸判定与不支持自动分离不丢。
+			// 按键回报滞后（headless/事件丢失时 MouseUp 后仍报 held）：上一观察态为；「按住+移动」、本拍已不按住 → 同样按松手处理，磁吸判定与不支持自动分离不丢。
 			released = true
 		}
 		st.watching[key+".dragging"] = false

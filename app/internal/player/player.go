@@ -212,8 +212,7 @@ func (s *Service) Next() error {
 	return s.persistCur()
 }
 
-// PeekNext 预看下一曲（不改变播放状态，R06 Gapless 预取）。
-// 顺序/循环/单曲可预测；随机到末尾需重排时返回 false（交由 Next 到点处理）。
+// PeekNext 预看下一曲（不改变播放状态，R06 Gapless 预取）。顺序/循环/单曲可预测；随机到末尾需重排时返回 false（交由 Next 到点处理）。
 func (s *Service) PeekNext() (storage.Track, bool) {
 	if len(s.ids) == 0 || s.cur < 0 || s.cur >= len(s.ids) {
 		return storage.Track{}, false
@@ -300,8 +299,7 @@ func (s *Service) SetVolume(v int) error {
 	return s.persistState()
 }
 
-// SetVolumeTransient 拖动中仅更新内存音量、不落库（R03 ③ 防卡顿）。
-// 必须配合松手/点击时的 SetVolume 或 FlushState 提交，否则进程退出后丢失。
+// SetVolumeTransient 拖动中仅更新内存音量、不落库（R03 ③ 防卡顿）。必须配合松手/点击时的 SetVolume 或 FlushState 提交，否则进程退出后丢失。
 func (s *Service) SetVolumeTransient(v int) { s.volume = clampVol(v) }
 
 // FlushState 把当前内存状态写回 play_state 单行（拖动取消等兜底提交）。
@@ -353,10 +351,7 @@ func (s *Service) Current() (storage.Track, bool) {
 	return t, true
 }
 
-// persist 全量落库：写队列 + 播放状态，并刷新当前曲目缓存。
-// 仅在队列内容变化（SetQueue/Enqueue/Remove/Move/Clear/入队播放）时调用——
-// 队列表整表重写（DELETE + N×INSERT），高频路径必须走 persistState/persistCur，
-// 否则音量拖动、250ms tick 每事件全表重写导致 UI 卡顿。
+// persist 全量落库：写队列 + 播放状态，并刷新当前曲目缓存。仅在队列内容变化（SetQueue/Enqueue/Remove/Move/Clear/入队播放）时调用——队列表整表重写（DELETE + N×INSERT），高频路径必须走 persistState/persistCur；否则音量拖动、250ms tick 每事件全表重写导致 UI 卡顿。
 func (s *Service) persist() error {
 	s.refreshCurrent()
 	if err := s.queue.Save(s.ids); err != nil {

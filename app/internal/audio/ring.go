@@ -2,8 +2,7 @@ package audio
 
 import "sync/atomic"
 
-// Ring 单生产者/单消费者 float32 环形缓冲：预取 goroutine 写、音频线程读，无锁。
-// 容量取 2 的幂以便位掩码取模。
+// Ring 单生产者/单消费者 float32 环形缓冲：预取 goroutine 写、音频线程读，无锁。容量取 2 的幂以便位掩码取模。
 type Ring struct {
 	buf        []float32
 	mask       uint64

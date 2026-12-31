@@ -182,8 +182,7 @@ func TestDockRegions(t *testing.T) {
 		t.Fatalf("dockGroups 应持久化为 3 组：%v err=%v", saved, err)
 	}
 
-	// 用户规则（2026-12-29）：三区全独立时歌词不得单独吸播放窗——
-	// 点 lyric 钮应并入**列表窗组合**；播放+列表同组时才并主窗。
+	// 用户规则（2026-12-29）：三区全独立时歌词不得单独吸播放窗——点 lyric 钮应并入**列表窗组合**；播放+列表同组时才并主窗。
 	st.toggleDockRegion(regionLyric)
 	app.Settle()
 	if inMainGroup(st.dockGroups.GetUntracked(), regionLyric) {
@@ -200,10 +199,7 @@ func TestDockRegions(t *testing.T) {
 	}
 }
 
-// 吸附规则（2026-12-29 用户口径，拖拽路径）：
-// · 列表独立窗 → 只吸主窗（并排组拖任一侧视同整组）；
-// · 歌词独立窗 → 列表在主窗时吸主窗；列表独立时吸列表窗成并排组；
-// · 歌词不得脱离列表单独吸主窗。
+// 吸附规则（2026-12-29 用户口径，拖拽路径）；· 列表独立窗 → 只吸主窗（并排组拖任一侧视同整组）；· 歌词独立窗 → 列表在主窗时吸主窗；列表独立时吸列表窗成并排组；· 歌词不得脱离列表单独吸主窗。
 func TestDockSnapRulesDrag(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -315,11 +311,7 @@ func TestDockButtonMatrix(t *testing.T) {
 	}
 }
 
-// 四形态几何（用户规则 2026-12-29 #19 + 窗口独立口径：磁吸只改尺寸，不挪位置）：
-// · e 全独立：主窗 420×196；列表窗 420 宽、位置保持初始；歌词窗位置保持初始；
-// · d 并排：主窗 420×196；列表窗加宽 720 含歌词右列、位置不变；歌词窗隐藏；
-// · b 默认（播放+列表）：主窗 420×660；
-// · a 全合并：主窗 720×660。
+// 四形态几何（#19 + 窗口独立口径，磁吸只改尺寸不挪位置）：e 全独立 主窗 420×196、列表/歌词窗保持初始位置；d 并排 列表加宽 720 含歌词右列、歌词窗隐藏；b 默认 主窗 420×660；a 全合并 主窗 720×660。
 func TestDockLayoutForms(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -415,8 +407,7 @@ func TestDockLyricNoForcedMove(t *testing.T) {
 	}
 }
 
-// 列表拖近独立歌词窗 → 成并排组（对称吸附路径，用户口径：两窗支持磁吸）。
-// #19：吸附后列表窗加宽 720 承载歌词列，歌词独立窗隐藏。
+// 列表拖近独立歌词窗 → 成并排组（对称吸附路径，用户口径：两窗支持磁吸）。#19：吸附后列表窗加宽 720 承载歌词列，歌词独立窗隐藏。
 func TestDockListSnapToLyric(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 	st.setGroups([][]string{{regionNow}, {regionList}, {regionLyric}})
@@ -550,8 +541,7 @@ func rootSize(win *nsgotest.Surface) (core.Points, core.Points) {
 	return core.Points(v.Frame.Size.Width), core.Points(v.Frame.Size.Height)
 }
 
-// findID 按 TestID 找已挂载节点。QueryMounted 而非 Exists/Find：headless 视口
-// 不随 SetFrame 扩缩，磁吸加宽后的右列会落在视口外被判「不可见」。
+// findID 按 TestID 找已挂载节点。QueryMounted 而非 Exists/Find：headless 视口；不随 SetFrame 扩缩，磁吸加宽后的右列会落在视口外被判「不可见」。
 func findID(s *nsgotest.Surface, id string) *nsgotest.View {
 	if vs := s.QueryMounted("id:" + id); len(vs) > 0 {
 		return vs[0]
@@ -1350,8 +1340,7 @@ func TestDockMergeExtensionAndTitleBarRules(t *testing.T) {
 	}
 }
 
-// 歌词贴主窗支持四方向磁吸（含列表在主窗时作侧列、主窗单独时也可左右吸）；
-// 列表贴主窗仍只接受上下。
+// 歌词贴主窗支持四方向磁吸（含列表在主窗时作侧列、主窗单独时也可左右吸）；列表贴主窗仍只接受上下。
 func TestDockLyricSnapMainHorizontalWhenListIn(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 
@@ -1445,8 +1434,7 @@ func TestDockLyricSnapMainHorizontalWhenListIn(t *testing.T) {
 	}
 }
 
-// 需求（用户 2026-12-30 确认）：歌词合并进主窗口后，主窗口标题栏不能覆盖到歌词——
-// 标题栏只在播放（+列表）组合上方，与歌词段区域不重叠。
+// 需求（用户 2026-12-30 确认）：歌词合并进主窗口后，主窗口标题栏不能覆盖到歌词——标题栏只在播放（+列表）组合上方，与歌词段区域不重叠。
 func TestDockTitleBarNotCoverLyric(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -1504,8 +1492,7 @@ func TestDockTitleBarNotCoverLyric(t *testing.T) {
 	}
 }
 
-// 主窗与歌词左右磁吸不能单独使用（用户 2026-12-30 澄清）：
-// 主窗有列表时歌词可左右磁吸作侧列；列表被分离/收起后，歌词不得继续单独与主窗左右磁吸，应拆开；上下磁吸不受影响。
+// 主窗与歌词左右磁吸不能单独使用（用户 2026-12-30 澄清）；主窗有列表时歌词可左右磁吸作侧列；列表被分离/收起后，歌词不得继续单独与主窗左右磁吸，应拆开；上下磁吸不受影响。
 func TestDockLyricSideNeedsListGuard(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 
@@ -1576,8 +1563,7 @@ func findLyricSeg(s *nsgotest.Surface) *nsgotest.View {
 	return findID(s, "lyric-column")
 }
 
-// 用户 2026-12-30 明确：主窗与歌词为上下布局时列表左右磁吸过来 → 主窗沿列表方向扩展，
-// 原播放+上下歌词保持原位置/原宽度不动，歌词绝不横跨列表宽度。
+// 用户 2026-12-30 明确：主窗与歌词为上下布局时列表左右磁吸过来 → 主窗沿列表方向扩展；原播放+上下歌词保持原位置/原宽度不动，歌词绝不横跨列表宽度。
 func TestDockListSideDoesNotStretchStackedLyric(t *testing.T) {
 	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
@@ -1651,8 +1637,7 @@ func TestDockListSideDoesNotStretchStackedLyric(t *testing.T) {
 	}
 }
 
-// 截图场景回归：主窗已合并歌词（播放区在上、歌词在下，列表独立）时，列表贴主窗左/右可左右磁吸进主窗；
-// 主窗单独使用时列表贴主窗仍只接受上下。
+// 截图场景回归：主窗已合并歌词（播放区在上、歌词在下，列表独立）时，列表贴主窗左/右可左右磁吸进主窗；主窗单独使用时列表贴主窗仍只接受上下。
 func TestDockListSnapMainHorizontalWhenLyricIn(t *testing.T) {
 	st, app := newSnapLoopApp(t)
 

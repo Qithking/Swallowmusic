@@ -142,8 +142,7 @@ func (m *mp4State) parseStsd(body, boxEnd int64) {
 	esize := int64(binary.BigEndian.Uint32(eh[0:4]))
 	fcc := string(eh[4:8])
 	m.out.Codec = codecFromFcc(fcc)
-	// AudioSampleEntry v0：box(8)+SampleEntry(reserved6+dref2=8)+version(2)+revision(2)+reserved(4)
-	// +channels(2)+bits(2)+predefined(2)+reserved(2)+samplerate(4,16.16) → 子 box 从 entry+36 起。
+	// AudioSampleEntry v0：box(8)+SampleEntry(reserved6+dref2=8)+version(2)+revision(2)+reserved(4)；+channels(2)+bits(2)+predefined(2)+reserved(2)+samplerate(4,16.16) → 子 box 从 entry+36 起。
 	var tail [12]byte
 	if _, err := m.f.ReadAt(tail[:], entry+24); err == nil {
 		m.out.Channels = int(binary.BigEndian.Uint16(tail[0:2]))

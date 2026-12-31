@@ -52,16 +52,12 @@ func (r *FolderRepo) Get(id int64) (Folder, error) {
 	return f, nil
 }
 
-// Add 加入一个音乐库文件夹（state = active），按 path 唯一键幂等（R01 ①）：
-// 路径已在库中时不报错、不产生第二行，原样返回已有那行（added_at 不被刷新）。
-// path 先 filepath.Clean 去尾斜杠/规范化再作唯一键，避免 "/music" 与 "/music/" 落两行。
-// 空路径返回 ErrEmptyPath。
+// Add 加入一个音乐库文件夹（state = active），按 path 唯一键幂等（R01 ①）；路径已在库中时不报错、不产生第二行，原样返回已有那行（added_at 不被刷新）。path 先 filepath.Clean 去尾斜杠/规范化再作唯一键，避免 "/music" 与 "/music/" 落两行。空路径返回 ErrEmptyPath。
 func (r *FolderRepo) Add(path string) (Folder, error) {
 	return r.add(path, FolderStateActive)
 }
 
-// AddMissing 同 Add，但以 state = missing 落库：添加时目录就已不可访问的文件夹
-// 也进库（R01 ⑤不中断），列表里标灰、扫描时不产曲目。
+// AddMissing 同 Add，但以 state = missing 落库：添加时目录就已不可访问的文件夹；也进库（R01 ⑤不中断），列表里标灰、扫描时不产曲目。
 func (r *FolderRepo) AddMissing(path string) (Folder, error) {
 	return r.add(path, FolderStateMissing)
 }
@@ -79,10 +75,7 @@ func (r *FolderRepo) add(path, state string) (Folder, error) {
 	return r.byPath(clean)
 }
 
-// Remove 按 id 移除文件夹（R01 ③「移除文件夹后其曲目从库中清除」）。
-// tracks.folder_id 是 ON DELETE CASCADE，曲目随之外键级联删除，
-// queue_items / favs / lyrics_cache 再顺着 tracks 的级联一并清掉。
-// 文件夹不存在返回包装了 sql.ErrNoRows 的错误。
+// Remove 按 id 移除文件夹（R01 ③「移除文件夹后其曲目从库中清除」）。tracks.folder_id 是 ON DELETE CASCADE，曲目随之外键级联删除；queue_items / favs / lyrics_cache 再顺着 tracks 的级联一并清掉。文件夹不存在返回包装了 sql.ErrNoRows 的错误。
 func (r *FolderRepo) Remove(id int64) error {
 	res, err := r.db.Exec(`DELETE FROM library_folders WHERE id = ?`, id)
 	if err != nil {

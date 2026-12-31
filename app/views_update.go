@@ -22,8 +22,7 @@ func (st *state) showUpdate(auto bool) {
 	}
 }
 
-// updateView 是更新弹窗内容：标题栏 + 信息头 + 状态机主体（idle→checking→
-// found|latest|error→downloading→ready→installing），与原型 rev.7 #updateWin 对齐。
+// updateView 是更新弹窗内容：标题栏 + 信息头 + 状态机主体（idle→checking→found|latest|error→downloading→ready→installing），与原型 rev.7 #updateWin 对齐。
 func updateView(st *state) core.Node {
 	hide := func() {
 		st.cancelUpdateIO()
@@ -360,8 +359,7 @@ func channelLabel(st *state) string {
 	return "稳定通道"
 }
 
-// releaseNotes 取 Release body 全文（rev.8：更新说明框 150px 封顶 + 滚动，不再截首行）；
-// 统一换行符并限长 4000 rune 兜底（真实 body 极少超此量级）。
+// releaseNotes 取 Release body 全文（rev.8：更新说明框 150px 封顶 + 滚动，不再截首行）；统一换行符并限长 4000 rune 兜底（真实 body 极少超此量级）。
 func releaseNotes(body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	body = strings.TrimSpace(body)

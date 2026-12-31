@@ -24,8 +24,7 @@ func (f *fakeSink) Position() (int64, time.Time) {
 	return f.frames.Load(), time.Time{}
 }
 
-// newBoundaryPlayer 手工装配（不起 prefetch）：dec=d1 已解码 framesPerOld 帧，
-// baseF=oldStart → 边界 at = oldStart + framesPerOld。
+// newBoundaryPlayer 手工装配（不起 prefetch）：dec=d1 已解码 framesPerOld 帧；baseF=oldStart → 边界 at = oldStart + framesPerOld。
 func newBoundaryPlayer(ch, bits1, bits2 int) (*StreamPlayer, *fakeSink, *seqDec, *seqDec, int64) {
 	d1 := &seqDec{val: 1, left: 0, sr: 8000, ch: ch, bits: bits1}
 	d2 := &seqDec{val: 2, left: 0, sr: 8000, ch: ch, bits: bits2}
@@ -44,8 +43,7 @@ func newBoundaryPlayer(ch, bits1, bits2 int) (*StreamPlayer, *fakeSink, *seqDec,
 	return p, out, d1, d2, oldStart + framesPerOld // 边界 at=2000
 }
 
-// 边界帧延迟回调（R06 ②）：换轨后回调必须等输出播到新曲起点帧才触发；
-// 期间旧解码器保持打开（retired 可回滚），过边界后才关闭并提交帧基。
+// 边界帧延迟回调（R06 ②）：换轨后回调必须等输出播到新曲起点帧才触发；期间旧解码器保持打开（retired 可回滚），过边界后才关闭并提交帧基。
 func TestStreamGaplessBoundaryDefersCallback(t *testing.T) {
 	p, out, d1, d2, at := newBoundaryPlayer(1, 16, 24)
 	var advanced atomic.Int32
@@ -100,8 +98,7 @@ func TestStreamGaplessBoundaryDefersCallback(t *testing.T) {
 	}
 }
 
-// Seek 回滚（R03/R06 交界）：边界未到前 Seek 必须撤回预取换轨，回退到旧曲
-// 且旧解码器**仍可用**（未被 tryAdvance 提前关闭——历史缺陷点）。
+// Seek 回滚（R03/R06 交界）：边界未到前 Seek 必须撤回预取换轨，回退到旧曲；且旧解码器**仍可用**（未被 tryAdvance 提前关闭——历史缺陷点）。
 func TestStreamGaplessSeekRollbackKeepsOldDecoderAlive(t *testing.T) {
 	p, out, d1, d2, at := newBoundaryPlayer(2, 16, 24)
 	var advanced atomic.Int32

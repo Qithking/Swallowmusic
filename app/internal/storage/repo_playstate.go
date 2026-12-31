@@ -14,8 +14,7 @@ type PlayStateRepo struct{ db *DB }
 // NewPlayStateRepo 绑定一个已建表的库。
 func NewPlayStateRepo(db *DB) *PlayStateRepo { return &PlayStateRepo{db: db} }
 
-// Load 读出上次播放状态用于启动续播（R19 ①）。
-// 表里还没有行（首次运行）返回 (nil, nil)——不是错误。
+// Load 读出上次播放状态用于启动续播（R19 ①）。表里还没有行（首次运行）返回 (nil, nil)——不是错误。
 func (r *PlayStateRepo) Load() (*PlayState, error) {
 	var (
 		st    PlayState
@@ -55,9 +54,7 @@ func (r *PlayStateRepo) Load() (*PlayState, error) {
 	return &st, nil
 }
 
-// Save 保存播放状态（UPSERT id=1）：曲目、位置、模式、音量、静音、随机序（R03/R04/R19）。
-// TrackID<=0 落 NULL；ShuffleOrder 为 nil/空落 NULL；UpdatedAt 为 0 时盖当前时间。
-// 音量、模式原样写入（取值范围由 PlayerService 负责，R04/R07）。
+// Save 保存播放状态（UPSERT id=1）：曲目、位置、模式、音量、静音、随机序（R03/R04/R19）。TrackID<=0 落 NULL；ShuffleOrder 为 nil/空落 NULL；UpdatedAt 为 0 时盖当前时间。音量、模式原样写入（取值范围由 PlayerService 负责，R04/R07）。
 func (r *PlayStateRepo) Save(st *PlayState) error {
 	if st == nil {
 		return errors.New("storage: 保存播放状态: 传入 nil")

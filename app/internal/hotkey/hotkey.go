@@ -23,8 +23,7 @@ type Action struct {
 	SysNote string   // 展示注记
 }
 
-// Defaults 默认表（1:1 原型 data.js SW.HOTKEYS；跨端组合用 NSGo 规范名，
-// macOS 上 meta=Command；"mod" 由 NormalizeShortcut 展开，这里直接写平台中性组合）。
+// Defaults 默认表（1:1 原型 data.js SW.HOTKEYS；跨端组合用 NSGo 规范名；macOS 上 meta=Command；"mod" 由 NormalizeShortcut 展开，这里直接写平台中性组合）。
 func Defaults() []Action {
 	return []Action{
 		{ID: "h1", Label: "播放 / 暂停", Default: "space"},
@@ -162,8 +161,7 @@ type errInvalid struct{}
 
 func (e *errInvalid) Error() string { return "无法识别的组合键" }
 
-// Set 改绑：combo 归一后校验（非法/系统键/跨动作冲突→错误），成功写入 custom 并返回持久化 map。
-// 同动作重绑自身视为恢复默认（移除自定义）。
+// Set 改绑：combo 归一后校验（非法/系统键/跨动作冲突→错误），成功写入 custom 并返回持久化 map。同动作重绑自身视为恢复默认（移除自定义）。
 func (s *Service) Set(actionID, combo string) (map[string]string, error) {
 	found := false
 	for _, a := range s.acts {
@@ -251,8 +249,7 @@ func (s *Service) SortedActionIDs() []string {
 	return ids
 }
 
-// BindAll 把当前全部生效组合绑到 cx（OnKey 作用域级；重复组合最近绑定优先）。
-// dispatch 收到动作 id（含别名归入所属动作）。返回组合数（>0）。
+// BindAll 把当前全部生效组合绑到 cx（OnKey 作用域级；重复组合最近绑定优先）。dispatch 收到动作 id（含别名归入所属动作）。返回组合数（>0）。
 func BindAll(cx *core.Scope, svc *Service, dispatch func(actionID string)) int {
 	m := svc.AllCombos()
 	combos := make([]string, 0, len(m))
@@ -266,8 +263,7 @@ func BindAll(cx *core.Scope, svc *Service, dispatch func(actionID string)) int {
 	return len(combos)
 }
 
-// BindCombo 改绑后给新组合补一次绑定（闭包同样查当前映射，天然幂等）。
-// 动作 id 由当前映射反查；不在映射内（已被再次改动）则 no-op 返回 false。
+// BindCombo 改绑后给新组合补一次绑定（闭包同样查当前映射，天然幂等）。动作 id 由当前映射反查；不在映射内（已被再次改动）则 no-op 返回 false。
 func BindCombo(cx *core.Scope, svc *Service, combo string, dispatch func(actionID string)) bool {
 	id := ""
 	for a, aID := range svc.AllCombos() {
@@ -286,9 +282,7 @@ func BindCombo(cx *core.Scope, svc *Service, combo string, dispatch func(actionI
 func bindCombo(cx *core.Scope, svc *Service, combo, id string, dispatch func(string)) {
 	opts := core.KeyOptions{}
 	if isBareArrow(combo) {
-		// KeyNotEditing：仅在非文本输入聚焦时触发，且从滑条/列表等其它聚焦控件
-		// 手中抢键（core/keys.go 文档语义）。真机「方向键 seek 无效」根因 =
-		// KeyAuto 默认把裸方向键让给聚焦控件（进度滑条/列表）。
+		// KeyNotEditing：仅在非文本输入聚焦时触发，且从滑条/列表等其它聚焦控件；手中抢键（core/keys.go 文档语义）。真机「方向键 seek 无效」根因 =；KeyAuto 默认把裸方向键让给聚焦控件（进度滑条/列表）。
 		opts.When = core.KeyNotEditing
 	}
 	cx.OnKeyWith(combo, opts, func() {
