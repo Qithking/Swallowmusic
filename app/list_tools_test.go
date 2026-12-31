@@ -364,7 +364,7 @@ func storageUIStateGet(t *testing.T, key string, out any) error {
 }
 
 func TestListSortRestore(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDataDir(t) // 双 App 同目录场景：统一走可降级清理基建
 	t.Cleanup(closeTestDB)
 	st := &state{dataDir: dir}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
