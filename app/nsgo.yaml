@@ -1,6 +1,6 @@
 name: SwallowMusic
 id: dev.nsgo.swallowmusic
-version: 0.1.1
+version: 0.1.2
 
 # R18「打开方式」：注册 R08 全 8 格式的公开音频类型（macOS 走 UTI conforms
 # public.audio；Windows/Linux 走扩展名+mime）。双击音频文件 → OnOpenFiles 入队播放。
