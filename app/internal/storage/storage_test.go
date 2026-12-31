@@ -4,9 +4,37 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// tempLibDir 供「损坏/重开」类用例使用的临时数据目录。
+// Windows 教训（CI TestCheckAndRebuild）：踩到损坏查询的 sqlite 连接 FD 可能压到 GC
+// 才释放，t.TempDir 注册式立即 RemoveAll 会误报 “used by another process” 把通过的测试判负。
+// 这里先 GC 再退避重试删除；删不掉才报错。
+func tempLibDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", strings.ReplaceAll(t.Name(), "/", "-")+"-")
+	if err != nil {
+		t.Fatalf("建临时目录: %v", err)
+	}
+	t.Cleanup(func() {
+		runtime.GC()
+		var rerr error
+		for i := range 20 {
+			if i > 0 {
+				time.Sleep(50 * time.Millisecond)
+			}
+			if rerr = os.RemoveAll(dir); rerr == nil {
+				return
+			}
+		}
+		t.Errorf("TempDir 清理失败: %v", rerr)
+	})
+	return dir
+}
 
 // wantTables 是 08 文档第三节的十张表。
 var wantTables = []string{
@@ -159,7 +187,7 @@ func checkColumns(t *testing.T, db *DB, table string, want []string) {
 
 // TestCheckAndRebuild 验证 R14 ②：数据页损坏时备份重建空库，健康库不动文件。
 func TestCheckAndRebuild(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempLibDir(t)
 
 	// 健康库：CheckAndRebuild 不应重建。
 	db, err := Open(dir)

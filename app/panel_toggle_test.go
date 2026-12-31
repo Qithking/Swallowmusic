@@ -9,7 +9,7 @@ import (
 
 // 列表面板显隐回归测试（R05/F2）：点 btnPanelToggle 后 panelList 应消失/再现。
 func TestPanelListToggle(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")

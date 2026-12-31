@@ -44,6 +44,7 @@ func writeTestWav(t *testing.T, path string, seconds int) {
 func bootResumeCase(t *testing.T, autoPlay *bool) (*state, *fakeStream) {
 	t.Helper()
 	dir := t.TempDir()
+	t.Cleanup(closeTestDB) // App() 会重开库并写包级 db，测试结束前须释放（Windows TempDir 清理）
 	wav := filepath.Join(dir, "song.wav")
 	writeTestWav(t, wav, 5)
 

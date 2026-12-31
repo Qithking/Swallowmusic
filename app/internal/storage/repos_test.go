@@ -82,6 +82,10 @@ func mustID(t *testing.T, db *DB, path string) int64 {
 	return id
 }
 
+// wantPath 是斜杠字面路径经 FolderRepo.Add 的 filepath.Clean 规范化后应落库的形态。
+// Windows 上 Clean("/Music/Pop") = "\Music\Pop"（原生分隔符属预期行为，CI 教训是断言不得写死斜杠）。
+func wantPath(p string) string { return filepath.Clean(p) }
+
 func countRows(t *testing.T, db *DB, table string) int {
 	t.Helper()
 	var n int
@@ -187,8 +191,8 @@ func TestFolderRepo(t *testing.T) {
 		if got.ID == 0 {
 			t.Error("Add 回来的 ID 为 0")
 		}
-		if got.Path != "/Music/Pop" {
-			t.Errorf("Path = %q, want /Music/Pop", got.Path)
+		if got.Path != wantPath("/Music/Pop") {
+			t.Errorf("Path = %q, want %q", got.Path, wantPath("/Music/Pop"))
 		}
 		if got.State != FolderStateActive {
 			t.Errorf("State = %q, want %q", got.State, FolderStateActive)
@@ -216,11 +220,11 @@ func TestFolderRepo(t *testing.T) {
 			}
 		}
 		var n int
-		if err := db.QueryRow(`SELECT count(*) FROM library_folders WHERE path = ?`, "/Music/Rock").Scan(&n); err != nil {
+		if err := db.QueryRow(`SELECT count(*) FROM library_folders WHERE path = ?`, first.Path).Scan(&n); err != nil {
 			t.Fatalf("统计: %v", err)
 		}
 		if n != 1 {
-			t.Errorf("/Music/Rock 有 %d 行, want 1", n)
+			t.Errorf("%q 有 %d 行, want 1", first.Path, n)
 		}
 	})
 
@@ -295,7 +299,8 @@ func TestFolderRepo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Add /first: %v", err)
 		}
-		if _, err := fr.Add("/second"); err != nil {
+		second, err := fr.Add("/second")
+		if err != nil {
 			t.Fatalf("Add /second: %v", err)
 		}
 		// 钉住时间戳，避免同一毫秒内两条 added_at 相同导致顺序不稳定。
@@ -309,7 +314,7 @@ func TestFolderRepo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("List: %v", err)
 		}
-		if len(list) != 2 || list[0].Path != "/first" || list[1].Path != "/second" {
+		if len(list) != 2 || list[0].Path != got.Path || list[1].Path != second.Path {
 			t.Errorf("List 顺序 = %+v", list)
 		}
 	})
@@ -2246,7 +2251,7 @@ func TestReposAcrossReopen(t *testing.T) {
 	}
 	defer db2.Close()
 
-	if fl, err := NewFolderRepo(db2).List(); err != nil || len(fl) != 1 || fl[0].Path != "/Persistence" {
+	if fl, err := NewFolderRepo(db2).List(); err != nil || len(fl) != 1 || fl[0].Path != f.Path {
 		t.Errorf("文件夹恢复 = %+v err %v", fl, err)
 	}
 	if got, err := NewQueueRepo(db2).Load(); err != nil || len(got) != 2 || got[0].ID != xid || got[1].ID != yid {

@@ -37,7 +37,7 @@ func (f *fakeStream) Close()                                      { f.closed = t
 
 // 进度回归测试（R03）：流位置推进而 ps.Position=0 时，syncFromPlayer 必须跟随流位置（真机进度恒 00:00 的锁定）。
 func TestStreamProgressDrivesElapsed(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -58,7 +58,7 @@ func TestStreamProgressDrivesElapsed(t *testing.T) {
 
 // 进度 seek 回归测试（R03 ②）：流模式下 seekTo 必须双写 stream 且 elapsed 跟随。
 func TestStreamSeekDoubleWrite(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

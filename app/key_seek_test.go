@@ -10,7 +10,7 @@ import (
 
 // 键盘 seek 回归（R16）：方向键按 NSGo 规范键名 right/left 绑定，基于流位置 ±5s。
 func TestKeySeek(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

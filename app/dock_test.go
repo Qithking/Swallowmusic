@@ -74,7 +74,7 @@ func TestDockNormGroupsLyricNeedsList(t *testing.T) {
 
 // 磁吸组合 E2E：默认播放+列表合并 660 高；全合并 720 宽含歌词列；全拆成三区独立并持久化 ui_state。
 func TestDockRegions(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -205,7 +205,7 @@ func TestDockRegions(t *testing.T) {
 // · 歌词独立窗 → 列表在主窗时吸主窗；列表独立时吸列表窗成并排组；
 // · 歌词不得脱离列表单独吸主窗。
 func TestDockSnapRulesDrag(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -264,7 +264,7 @@ func TestDockSnapRulesDrag(t *testing.T) {
 
 // 按钮矩阵（与拖拽同规）：磁吸钮/分离钮按当前组合切换语义。
 func TestDockButtonMatrix(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -321,7 +321,7 @@ func TestDockButtonMatrix(t *testing.T) {
 // · b 默认（播放+列表）：主窗 420×660；
 // · a 全合并：主窗 720×660。
 func TestDockLayoutForms(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -379,7 +379,7 @@ func TestDockLayoutForms(t *testing.T) {
 
 // 分离无关窗口与磁吸合并时歌词窗不被牵连挪动；点击分离歌词自身时按当前方向落到安全距离外。
 func TestDockLyricNoForcedMove(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -444,7 +444,7 @@ func TestDockListSnapToLyric(t *testing.T) {
 
 // 磁吸钮已移除、置顶钮接入；并排双窗缝上分离钮仍可拆出歌词。
 func TestDockPairButtonsE2E(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -524,7 +524,7 @@ func hasWindowLevel(reqs []nsgotest.WindowRequest, level core.WindowLevel) bool 
 
 // F2 正交（03 #10）：合并态收起列表 → 主窗缩到播放区高；展开恢复 660。
 func TestDockListToggleOrthogonal(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -687,7 +687,7 @@ func TestDockUserRules(t *testing.T) {
 
 // 缝上「分离」钮按原型 .seam：hover 组合外框才淡入（Opacity 0→1），平时不可见。
 func TestDockSeamHoverReveal(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -709,7 +709,7 @@ func TestDockSeamHoverReveal(t *testing.T) {
 
 // 分离钮位置：横排（列表段顶边中点）与竖排（歌词列左边缘中点），对齐原型 .seam / .f-body.has-side .seam。
 func TestDockSeamPosition(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -746,7 +746,7 @@ func TestDockSeamPosition(t *testing.T) {
 
 // 03 #25（2026-12-30）：歌词可单独与主窗上下磁吸、列表不受牵连、主窗只接受上下、歌词开关只改显隐。
 func TestDockWhitelistNoBareLyricOnMain(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -864,7 +864,7 @@ func surfaceOf(app *nsgotest.App, testID string) *nsgotest.Surface {
 }
 
 func TestDockEdgesWhitelistAndPersistence(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -920,7 +920,7 @@ func TestDockEdgesWhitelistAndPersistence(t *testing.T) {
 }
 
 func TestDockFourDirectionLayout(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -1091,7 +1091,7 @@ func TestDockFourDirectionSnapRules(t *testing.T) {
 }
 
 func TestDockSeamAboveNeighborStackOrder(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -1224,7 +1224,7 @@ func TestWindowResizeByEdge(t *testing.T) {
 }
 
 func TestDockMergeExtensionAndTitleBarRules(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -1448,7 +1448,7 @@ func TestDockLyricSnapMainHorizontalWhenListIn(t *testing.T) {
 // 需求（用户 2026-12-30 确认）：歌词合并进主窗口后，主窗口标题栏不能覆盖到歌词——
 // 标题栏只在播放（+列表）组合上方，与歌词段区域不重叠。
 func TestDockTitleBarNotCoverLyric(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -1579,7 +1579,7 @@ func findLyricSeg(s *nsgotest.Surface) *nsgotest.View {
 // 用户 2026-12-30 明确：主窗与歌词为上下布局时列表左右磁吸过来 → 主窗沿列表方向扩展，
 // 原播放+上下歌词保持原位置/原宽度不动，歌词绝不横跨列表宽度。
 func TestDockListSideDoesNotStretchStackedLyric(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")

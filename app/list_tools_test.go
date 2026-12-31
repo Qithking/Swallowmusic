@@ -14,7 +14,7 @@ import (
 // R01②/R05 回归：列头点击排序（同列翻转、跨列重置、ui_state 持久）、
 // 行单击选中（sel 描边 + 工具条解禁）、清空队列二次确认。
 func TestListSortSelectConfirm(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -172,7 +172,7 @@ func TestListSortSelectConfirm(t *testing.T) {
 // 回归（真机反馈）：播放队列需要独立选中状态，避免上移/下移不知道目标行。
 // 当前播放行仍保留 accent 播放样式；被选中时只增强底色/左条，不抢掉播放识别。
 func TestQueueSelectedRowStyle(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -231,7 +231,7 @@ func TestQueueSelectedRowStyle(t *testing.T) {
 
 // tbRemove/tbMoveSel 后端动作（R05 ①②）：选中行移除/上移下移 + 边界提示。
 func TestToolbarMoveRemove(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -292,7 +292,7 @@ func TestToolbarMoveRemove(t *testing.T) {
 // 上移下移虽然改了播放队列，但列表仍按标题排序显示，行不会动。
 // 修复：队列内移动后恢复默认队列顺序（position），界面行随上移/下移可见变化。
 func TestToolbarMoveVisibleWhenSortedByColumn(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
@@ -365,6 +365,7 @@ func storageUIStateGet(t *testing.T, key string, out any) error {
 
 func TestListSortRestore(t *testing.T) {
 	dir := t.TempDir()
+	t.Cleanup(closeTestDB)
 	st := &state{dataDir: dir}
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
@@ -373,7 +374,8 @@ func TestListSortRestore(t *testing.T) {
 	want := st.sort.GetUntracked()
 	app.Settle()
 
-	// 模拟重启：同目录新 state，排序应从 ui_state 恢复
+	// 模拟重启：先释放旧句柄再同目录新 state，排序应从 ui_state 恢复
+	closeTestDB()
 	st2 := &state{dataDir: dir}
 	app2 := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st2) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))

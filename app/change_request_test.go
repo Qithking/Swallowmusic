@@ -16,7 +16,7 @@ import (
 
 func newCRApp(t *testing.T) (*state, *nsgotest.App, *nsgotest.Surface) {
 	t.Helper()
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

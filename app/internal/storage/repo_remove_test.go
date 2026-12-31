@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"path/filepath"
 	"testing"
 )
 
@@ -64,9 +63,11 @@ func TestUiStateSortRoundTrip(t *testing.T) {
 // position 排序键（队列默认序）可用且不报错。
 func TestQueryQueuePositionSort(t *testing.T) {
 	db := newTestDB(t)
+	// 曲目 path 按原样落库（不做 Clean），种子与取 id 必须用同一串字面量——
+	// 这里曾混用 filepath.Join（Windows 变 \）与斜杠键，CI 上查不到 id 报 “曲目 id 非法 (0)”。
 	_, ids := seedDB(t, db, "/Music/Pos",
-		Track{Path: filepath.Join("/Music/Pos", "z.mp3"), Title: "Z", Format: "mp3", DurationMS: 300000},
-		Track{Path: filepath.Join("/Music/Pos", "a.mp3"), Title: "A", Format: "mp3", DurationMS: 100000},
+		Track{Path: "/Music/Pos/z.mp3", Title: "Z", Format: "mp3", DurationMS: 300000},
+		Track{Path: "/Music/Pos/a.mp3", Title: "A", Format: "mp3", DurationMS: 100000},
 	)
 	if err := NewQueueRepo(db).Save([]int64{ids["/Music/Pos/z.mp3"], ids["/Music/Pos/a.mp3"]}); err != nil {
 		t.Fatal(err)

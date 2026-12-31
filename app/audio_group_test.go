@@ -29,7 +29,7 @@ func TestBufferLatency(t *testing.T) {
 
 // 输出协商文案回归（R06 ①）：显示源/输出格式与 bit-perfect 开关态。
 func TestBitInfoNegotiated(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()
@@ -54,7 +54,7 @@ func TestSwitchDeviceRestartAtPosition(t *testing.T) {
 	if _, err := os.Stat(sample); err != nil {
 		t.Skip("无测试样本")
 	}
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

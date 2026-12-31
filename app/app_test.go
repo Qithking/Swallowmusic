@@ -13,7 +13,7 @@ func TestMain(m *testing.M) { nsgotest.Main(m) }
 // TestSampleCapabilities 在无头 macOS 桌面环境跑骨架：V1 界面挂载、V2 文件拖入、
 // V5 Now Playing 发布与媒体命令联动；并确认副窗（歌词/设置）与 mini 面板已挂载。
 func TestSampleCapabilities(t *testing.T) {
-	st := &state{dataDir: t.TempDir()} // 注入临时目录，避免测试污染真实数据目录
+	st := newTestDataState(t) // 注入临时目录，避免测试污染真实数据目录
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, NowPlaying: true}))
 

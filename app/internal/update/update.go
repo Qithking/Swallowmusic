@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -401,17 +402,19 @@ func (s *Service) startDetached(ctx context.Context, name string, args ...string
 }
 
 // appBundlePath 从可执行文件路径向上找 .app 包根（/Applications/SwallowMusic.app/Contents/MacOS/x → …app）。
+// .app 布局是 macOS 专属口径：统一走 POSIX 分隔符（path），任何宿主上都不把
+// /Applications 重写成 \Applications\（Windows CI 同逻辑可测；真实 mac 运行时 filepath==path）。
 func (s *Service) appBundlePath() (string, error) {
 	exe, err := s.exePath()
 	if err != nil {
 		return "", err
 	}
-	p := filepath.Dir(exe)
+	p := path.Dir(filepath.ToSlash(exe))
 	for i := 0; i < 8; i++ {
 		if strings.HasSuffix(p, ".app") {
 			return p, nil
 		}
-		up := filepath.Dir(p)
+		up := path.Dir(p)
 		if up == p {
 			break
 		}

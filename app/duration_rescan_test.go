@@ -15,7 +15,7 @@ import (
 
 // 时长全链路回归测试（R01②/R05）：旧库时长 0 行 → rescanAll → DB/视图模型/播放总时长均须刷新。
 func TestDurationRescanChain(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

@@ -43,7 +43,7 @@ func r18Wav(t *testing.T, path string) {
 // R18 回归：「打开方式」路径 → intakeFiles 入库入队 + 无当前曲目时起播 + 横幅可见。
 // 与 desktop.OnOpenFiles 回调体同链路（appendDropped + intakeFiles + syncFromPlayer）。
 func TestOpenWithEnqueuesAndPlays(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.Settle()

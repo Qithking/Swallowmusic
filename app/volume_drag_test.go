@@ -9,7 +9,7 @@ import (
 
 // 音量滑条命中区回归测试：拖动 volHit（含细条上下余量）应改变音量（R03 ③）。
 func TestVolumeSliderDrag(t *testing.T) {
-	st := &state{dataDir: t.TempDir()}
+	st := newTestDataState(t)
 	app := nsgotest.StartApp(t, func(cx *core.Scope) { App(cx, st) },
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	win := app.Surface("index:0")
