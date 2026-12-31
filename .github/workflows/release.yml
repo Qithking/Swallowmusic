@@ -1,0 +1,245 @@
+# PC 全端发布工作流：推送 v* tag 触发（macOS dmg / Windows / Linux），手动触发仅构建不发布。
+# 工具链：Go（app/go.mod 锁定版本）+ nsgo CLI（固定 v0.7.0，与 app/go.mod 的 nsgo 库版本同源，go install 三平台统一安装）。
+# 工程口径（与 release.sh 头部注释一致）：
+#   - Go module 根在 app/（nsgo.yaml 在 app/nsgo.yaml，go test / nsgo build 均在 app/ 下执行）
+#   - nsgo build 自带三端安装包，无需额外 DMG/NSIS 流水线
+# 产物口径（app/dist/releases/，版本号取 tag 去掉 v 前缀）：
+#   macOS    swallowmusic-{v}-macos-{arm64,x64}.dmg + sha256（双架构分列，对齐 nsgo.yaml targets）
+#   Windows  swallowmusic-{v}-windows-x64-setup.exe + sha256
+#   Linux    swallowmusic-{v}-linux-x64.{deb,pkg.tar.gz,AppImage} + sha256/zsync，另打 app/dist/*.zip 裸二进制包
+name: Release
+run-name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NSGO_VERSION: v0.7.0
+  # 去除二进制内嵌的构建路径信息，进一步减小体积
+  GOFLAGS: -trimpath
+
+jobs:
+  macos:
+    name: macOS arm64 + x64
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache: true
+
+      - name: Install nsgo CLI
+        run: go install github.com/nsgo-dev/nsgo/cmd/nsgo@${NSGO_VERSION}
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9] ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"   # 手动触发：用 nsgo.yaml 默认版本
+          fi
+
+      - name: Run tests
+        working-directory: app
+        run: go test ./... -count=1
+
+      - name: Build macOS dmgs
+        working-directory: app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # 用 if 而非 [ ] && 赋值：bash -eo pipefail 下手动触发版本为空时后者整体 exit 1 会中止步骤
+          ARGS=""
+          if [ -n "$VERSION" ]; then ARGS="-version $VERSION"; fi
+          # 本工程 targets 为 macos_arm64 + macos_x64 双架构分列（非 universal），出两枚 dmg
+          nsgo build $ARGS -target macos_arm64,macos_x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          # dmg 及 nsgo 自带的 sha256 校验文件
+          path: |
+            app/dist/releases/*.dmg
+            app/dist/releases/*.dmg.sha256
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache: true
+
+      - name: Install nsgo CLI
+        # 统一三平台 shell 为 bash（windows 步骤缺省是 pwsh），环境变量引用写法与 macos/linux 一致
+        shell: bash
+        run: go install github.com/nsgo-dev/nsgo/cmd/nsgo@${NSGO_VERSION}
+
+      - name: Run tests
+        # 平台测试补齐：windows tag 的平台测试在本 job 执行，失败即中止构建
+        shell: bash
+        working-directory: app
+        run: go test ./... -count=1
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9] ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Windows installer
+        shell: bash
+        working-directory: app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # 用 if 而非 [ ] && 赋值：bash -eo pipefail 下手动触发版本为空时后者整体 exit 1 会中止步骤
+          ARGS=""
+          if [ -n "$VERSION" ]; then ARGS="-version $VERSION"; fi
+          # nsgo build 直接产出 setup.exe + sha256（releases/ 下），无需 Swallowpaste 那样的外部 NSIS 流水线
+          nsgo build $ARGS -target windows_x64
+          # 诊断：输出实际产物清单，安装器缺失时可直接从日志取证
+          ls -R dist/releases
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          # setup.exe 及 sha256 校验文件
+          path: |
+            app/dist/releases/swallowmusic-*-setup.exe
+            app/dist/releases/swallowmusic-*-setup.exe.sha256
+          if-no-files-found: error
+
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache: true
+
+      - name: Install nsgo CLI
+        run: go install github.com/nsgo-dev/nsgo/cmd/nsgo@${NSGO_VERSION}
+
+      - name: Run tests
+        # 平台测试补齐：linux tag 的平台测试在本 job 执行，失败即中止构建
+        run: go test ./... -count=1
+        working-directory: app
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9] ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Linux packages
+        working-directory: app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # 用 if 而非 [ ] && 赋值：bash -eo pipefail 下手动触发版本为空时后者整体 exit 1 会中止步骤
+          ARGS=""
+          if [ -n "$VERSION" ]; then ARGS="-version $VERSION"; fi
+          # 不传 -skip-installers：让 nsgo 同时生成 deb / Arch 包 / AppImage（纯 Go 实现，产物在 dist/releases/）
+          nsgo build $ARGS -target linux_x64
+
+      - name: Zip binaries
+        run: |
+          cd app/dist
+          for d in SwallowMusic-*-linux_*/; do
+            zip -r "${d%/}.zip" "${d%/}"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          # 上传 deb / Arch 包 / AppImage 及其 sha256，另附裸二进制 zip
+          path: |
+            app/dist/*.zip
+            app/dist/releases/swallowmusic-*.deb
+            app/dist/releases/swallowmusic-*.deb.sha256
+            app/dist/releases/swallowmusic-*.pkg.tar.gz
+            app/dist/releases/swallowmusic-*.pkg.tar.gz.sha256
+            app/dist/releases/swallowmusic-*.AppImage
+            app/dist/releases/swallowmusic-*.AppImage.sha256
+            app/dist/releases/swallowmusic-*.AppImage.zsync
+            app/dist/releases/swallowmusic-*.AppImage.zsync.sha256
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      # 生成发布变化说明：需要完整历史与 tags 才能做上个正式 tag → 本次 tag 的提交对比
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # 显式拉取 tags：git tag --merged 依赖 tags 存在，避免依赖 checkout 实现细节
+          fetch-tags: true
+
+      - name: Build release body
+        run: |
+          # --merged 限定只取当前 tag 可达的历史 tag：重发旧版本时不会取到更新的 tag
+          # 测试版基线：同一 beta 系列的上一个 tag（如 v0.1.1-beta.1 → beta.2）；
+          # 系列首个回退上一个正式版；正式版发布基线为上一个正式版
+          if [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then
+            BASE="${GITHUB_REF_NAME%-beta.*}"; BASE="${BASE//./\\.}"
+            PREV=$(git tag --sort=-version:refname --merged "$GITHUB_REF_NAME" | grep -E "^${BASE}-beta\.[0-9]+$" | grep -v "^${GITHUB_REF_NAME}$" | head -1)
+          else
+            PREV=""
+          fi
+          if [ -z "$PREV" ]; then
+            PREV=$(git tag --sort=-version:refname --merged "$GITHUB_REF_NAME" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -v "^${GITHUB_REF_NAME}$" | head -1)
+          fi
+          {
+            if [ -n "$PREV" ]; then
+              echo "## 本次发布变化（$PREV → $GITHUB_REF_NAME）"
+              echo ""
+              git log --oneline --no-decorate "$PREV..$GITHUB_REF_NAME" | sed 's/^/- /'
+            else
+              echo "## 首次发布 $GITHUB_REF_NAME"
+            fi
+          } > body.md
+          cat body.md
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: body.md
+          files: artifacts/**
+          prerelease: ${{ contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
+          generate_release_notes: true
