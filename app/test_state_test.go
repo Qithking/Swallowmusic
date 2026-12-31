@@ -1,22 +1,62 @@
 package main
 
 import (
+	"os"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
 
 // 测试基建：App() 经 openStorage 把库句柄存进包级 db，main() 退出时才关。
 // Windows 上占用中的文件不可删，t.TempDir 的清理会在 RemoveAll swallowmusic.db 时报
 // “used by another process”把通过的测试判负（CI TestVolumeSliderDrag 教训），
 // 所以凡注入 dataDir 的测试都要在结束前显式释放句柄。
+// 追加教训（CI TestDockClickDetachMovesSafeGap25）：同一个 t 里循环建多个 App 时，
+// openStorage 会直接覆盖包级 db——上一轮的句柄成孤儿（结束时的清理只认最后一把），
+// 进程结束前永不释放。故新建 state 之前也先释放残留句柄。
 
-// newTestDataState 等价 &state{dataDir: t.TempDir()}，并登记测试结束时的库句柄释放。
-// 在本行先于 nsgotest.StartApp 注册，LIFO 清理时应用已停、TempDir 尚未删。
+// newTestDataState 等价 &state{dataDir: tempDataDir(t)}，并保证包级库句柄
+// 先清残留、测试结束时释放。本行先于 nsgotest.StartApp 注册，LIFO 清理时
+// 应用已停、临时目录尚未删。
 func newTestDataState(t *testing.T) *state {
 	t.Helper()
-	st := &state{dataDir: t.TempDir()}
+	closeTestDB() // 同测试前一轮 App 的句柄已被 openStorage 覆盖，先确定性释放
+	st := &state{dataDir: tempDataDir(t)}
 	t.Cleanup(closeTestDB)
 	return st
+}
+
+// tempDataDir 建临时数据目录；测试结束时 GC + 退避重试删除。
+// 不用 t.TempDir：它在 testing 框架里立即 RemoveAll 且无重试，Windows 上句柄释放
+// 滞后或杀软瞬时锁文件即误报（同 internal/storage.tempLibDir 的 CI 教训）。
+func tempDataDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", strings.ReplaceAll(t.Name(), "/", "-")+"-")
+	if err != nil {
+		t.Fatalf("建临时目录: %v", err)
+	}
+	t.Cleanup(func() { removeTempDirWithRetry(t, dir) })
+	return dir
+}
+
+// removeTempDirWithRetry 先 GC 再退避重试删除整个临时目录（窗口 ~6s）。
+func removeTempDirWithRetry(t *testing.T, dir string) {
+	t.Helper()
+	runtime.GC()
+	var rerr error
+	for i := range 40 {
+		if i > 0 {
+			time.Sleep(150 * time.Millisecond)
+		}
+		if i == 20 {
+			runtime.GC()
+		}
+		if rerr = os.RemoveAll(dir); rerr == nil {
+			return
+		}
+	}
+	t.Errorf("TempDir 清理失败: %v", rerr)
 }
 
 // closeTestDB 释放包级库句柄；同目录双 App 的“模拟重启”场景也可中途调用。

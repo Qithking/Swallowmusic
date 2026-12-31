@@ -113,6 +113,12 @@ type state struct {
 	updSpawns []string             // 测试观测：Spawn 调用记录（假执行器写入）
 	hotkv     *desktop.HotKey
 
+	tray         *desktop.Tray         // R24：托盘句柄（按显示形态重建）
+	trayMode     *core.Signal[string]  // R24：当前应用形态 app/song/music
+	trayText     *core.Signal[string]  // R24：托盘文本「歌名 - 艺人名」（未播放为空）
+	trayScroll   *core.Signal[float64] // R24：循环滚动偏移（px）
+	trayLoopStop func()                // R24：滚动循环停止句柄（nil=未滚动）
+
 	ps             *player.Service                     // 播放内核（4-A.5 接线）
 	keys           *hotkey.Service                     // R16 快捷键映射服务
 	hkRecording    *core.Signal[string]                // 录制中的动作 id（空 = 未录制）
@@ -210,6 +216,9 @@ func App(app *core.Scope, st *state) {
 	st.pinMain = core.NewSignal(app, false)
 	st.pinList = core.NewSignal(app, false)
 	st.pinLyric = core.NewSignal(app, false)
+	st.trayMode = core.NewSignal(app, "")
+	st.trayText = core.NewSignal(app, "")
+	st.trayScroll = core.NewSignal(app, 0.0)
 	st.mode = core.NewSignal(app, 0)
 	st.muted = core.NewSignal(app, false)
 	st.volume = core.NewSignal(app, 100)
@@ -509,13 +518,17 @@ func App(app *core.Scope, st *state) {
 	// 原生拖窗 + 静止检测的磁吸观察（03 #10：区域窗拖近主窗松手并入）。
 	st.startDockWatch()
 
-	// V3：菜单栏托盘。左键弹 mini 面板，右键出菜单。
-	desktop.NewTray(app, desktop.TrayOptions{
-		Tooltip: "SwallowMusic",
-		Width:   30,
-		View:    func(cx *core.Scope) core.Node { return trayIcon(cx, st) },
-		Panel:   st.mini,
-		Menu:    func() []desktop.MenuItem { return trayMenu(st) },
+	// V3/R24：菜单栏托盘。左键弹 mini 面板，右键出菜单；显示形态按 设置·通用 三选。
+	st.applyTrayMode()
+	// R23：启动读系统登录项状态回写设置（开关与系统双向同步，G2）。
+	desktop.LaunchAtLogin(app, func(on bool) {
+		if st.setSvc == nil {
+			return
+		}
+		if st.setSvc.Bool("launchAtLogin", false) != on {
+			_ = st.setSvc.Set("launchAtLogin", on)
+			st.bumpSetRev()
+		}
 	})
 
 	// 全局快捷键（R16 前置）：ctrl+alt+space 切 mini 面板。
@@ -716,6 +729,7 @@ func setPlaying(st *state, on bool) {
 		st.playing.Set(on)
 	}
 	publishNowPlaying(st.scope, st)
+	st.updateTrayText() // R24：播放/暂停切换驱动托盘滚动启停与回退
 }
 
 // toggleLyric 显示/隐藏歌词秀副窗并同步标题栏按钮态。
@@ -1113,6 +1127,7 @@ func (st *state) syncFromPlayer() {
 		}
 	}
 	st.refreshQueue()
+	st.updateTrayText() // R24：托盘文本随曲目/播放态同步
 	if st.lyricOpen.GetUntracked() {
 		if c := library.CurrentIndex(st.lyricLines.GetUntracked(), st.elapsed.GetUntracked()); c >= 0 {
 			y := float32(c)*30 - 188
@@ -1820,6 +1835,159 @@ func sleepAction(st *state) sleep.Action {
 		return sleep.Quit
 	}
 	return sleep.Pause
+}
+
+// R24（rev.9）托盘显示定制：三形态（应用图标 / 当前播放歌曲 / 系统音乐图标）。
+// 文本窗最大 120px（V4-2 修订）；超出窗内循环滚动（24px/s，与曲名跑马灯同速）；
+// 未播放回退应用图标（G6）；非 macOS 文本形态降级音符图标（G9，系统托盘仅图标尺寸）。
+const (
+	trayTextWin     = core.Points(120) // 文本窗宽（V4-2）
+	trayTextPad     = core.Points(12)  // 左右内边距
+	trayTextGap     = 32.0             // 无缝循环首尾间隔（px）
+	trayScrollSpeed = 24.0             // px/s（原型 marquee 同速）
+)
+
+// trayKind 纯函数：设置形态 + 是否有当前曲目 + 是否 macOS → 实际渲染形态。
+func trayKind(mode string, hasTrack, darwin bool) string {
+	switch mode {
+	case "song":
+		if !hasTrack {
+			return "app" // G6：未播放回退应用图标
+		}
+		if !darwin {
+			return "music" // G9：Win/Linux 降级音符图标
+		}
+		return "song"
+	case "music":
+		return "music"
+	}
+	return "app"
+}
+
+// trayKindNow 结合当前设置/曲目/平台解析渲染形态。
+func (st *state) trayKindNow() string {
+	return trayKind(st.cfgString("trayDisplay", "app"), st.trayText.GetUntracked() != "", runtime.GOOS == "darwin")
+}
+
+// applyTrayMode 按设置重建托盘（R24 即时生效；左键 mini 面板、右键菜单不变）。
+func (st *state) applyTrayMode() {
+	kind := st.trayKindNow()
+	if st.tray != nil && st.trayMode.GetUntracked() == kind {
+		return
+	}
+	st.stopTrayLoop()
+	if st.tray != nil {
+		st.tray.Remove()
+		st.tray = nil
+	}
+	st.trayMode.Set(kind)
+	width := core.Points(30)
+	switch kind {
+	case "song":
+		width = trayTextWin + trayTextPad
+	case "music":
+		width = core.Points(26)
+	}
+	st.tray = desktop.NewTray(st.scope, desktop.TrayOptions{
+		Tooltip: st.trayTooltip(),
+		Width:   width,
+		View:    func(cx *core.Scope) core.Node { return trayShape(cx, st, kind) },
+		Panel:   st.mini,
+		Menu:    func() []desktop.MenuItem { return trayMenu(st) },
+	})
+	st.syncTrayLoop()
+}
+
+func (st *state) trayTooltip() string {
+	if txt := st.trayText.GetUntracked(); txt != "" {
+		return "SwallowMusic · " + txt
+	}
+	return "SwallowMusic"
+}
+
+// updateTrayText 同步「歌名 - 艺人名」文本与 Tooltip；起播/停止切换文本↔图标回退。
+func (st *state) updateTrayText() {
+	txt := ""
+	if st.ps != nil {
+		if t, ok := st.ps.Current(); ok {
+			txt = t.Title
+			if t.Artist != "" {
+				txt += " - " + t.Artist
+			}
+		}
+	} else if ti := st.title.GetUntracked(); ti != "" { // 假数据路径（无内核）
+		txt = ti
+		if a := st.artist.GetUntracked(); a != "" {
+			txt += " - " + a
+		}
+	}
+	if txt != st.trayText.GetUntracked() {
+		st.trayText.Set(txt)
+		if st.tray != nil {
+			st.tray.SetTooltip(st.trayTooltip())
+		}
+	}
+	if st.tray != nil && st.trayMode.GetUntracked() != st.trayKindNow() {
+		st.applyTrayMode() // 未播放↔播放：文本窗与应用图标互回退（G6）
+		return
+	}
+	st.syncTrayLoop()
+}
+
+// trayTextWidth 量当前文本宽（平台文本引擎，字号 11 与视图一致）。
+func (st *state) trayTextWidth() float64 {
+	if st.scope == nil {
+		return 0
+	}
+	return float64(st.scope.MeasureText(st.trayText.GetUntracked(), core.Font{Size: 11}).Width)
+}
+
+// syncTrayLoop 仅 song 形态 + 播放中 + 文本超出 120px 时循环滚动（G5：不超出静止、暂停静止）。
+func (st *state) syncTrayLoop() {
+	if st.trayMode.GetUntracked() == "song" && st.playing.GetUntracked() && st.trayTextWidth() > float64(trayTextWin) {
+		st.startTrayLoop()
+		return
+	}
+	st.stopTrayLoop()
+}
+
+func (st *state) startTrayLoop() {
+	if st.trayLoopStop != nil || st.scope == nil {
+		return
+	}
+	var stop func() bool
+	var step func()
+	step = func() {
+		loop := st.trayTextWidth() + trayTextGap
+		off := st.trayScroll.GetUntracked() + trayScrollSpeed*0.06
+		for loop > 0 && off >= loop {
+			off -= loop
+		}
+		st.trayScroll.Set(off)
+		stop = st.scope.AfterFunc(60*time.Millisecond, step)
+	}
+	stop = st.scope.AfterFunc(60*time.Millisecond, step)
+	st.trayLoopStop = func() {
+		if stop != nil {
+			stop()
+		}
+		st.trayLoopStop = nil
+	}
+}
+
+func (st *state) stopTrayLoop() {
+	if st.trayLoopStop != nil {
+		st.trayLoopStop()
+	}
+	st.trayScroll.Set(0)
+}
+
+// applyLaunchAtLogin R23：注册/注销系统登录项（NSGo 原生：macOS SMAppService / Windows Run 键 / Linux XDG autostart）。
+func (st *state) applyLaunchAtLogin() {
+	if st.scope == nil {
+		return
+	}
+	desktop.SetLaunchAtLogin(st.scope, st.cfgBool("launchAtLogin", false))
 }
 
 // trayMenu 托盘/菜单栏右键菜单：播放/暂停（合并为同一开关项）、上一首、下一首、

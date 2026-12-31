@@ -36,6 +36,7 @@ func Defaults() map[string]any {
 		"defaultMode": "order", "autoPlay": false, "closeBehavior": "hide", "sleepAction": "pause",
 		"volume": 100, "buffer": 512, "gapless": true, "bitPerfect": true, "linuxStatusNotifier": true,
 		"updateSource": "github", "updateChannel": "stable", // R22 ①② 更新源/版本通道
+		"launchAtLogin": false, "trayDisplay": "app", // R23/R24 开机启动 / 托盘显示（app|song|music）
 	}
 }
 
