@@ -16,6 +16,11 @@ var swallowMarkSVG []byte
 //go:embed assets/tray-color@3x.png
 var trayMarkPNG []byte
 
+// appIconPNG 应用彩色图标（256px，R21/R22「应用图标」展示位：设置·关于卡片与更新弹窗信息头）。
+//
+//go:embed assets/png/icon_256.png
+var appIconPNG []byte
+
 var (
 	markOnce sync.Once
 	mark     *core.SVG

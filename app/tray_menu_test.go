@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"swallowmusic/internal/update"
 )
 
 func trayLabels(st *state) []string {
@@ -74,8 +77,8 @@ func TestIsNewerVersion(t *testing.T) {
 
 func TestTrayCheckUpdates(t *testing.T) {
 	st, app, _ := newCRApp(t)
-	orig := fetchLatestRelease
-	defer func() { fetchLatestRelease = orig }()
+	orig := st.upd.LatestFn
+	defer func() { st.upd.LatestFn = orig }()
 
 	waitMsg := func(contains string) {
 		t.Helper()
@@ -90,18 +93,36 @@ func TestTrayCheckUpdates(t *testing.T) {
 		t.Fatalf("提示未包含 %q，实际 %q", contains, st.msg.GetUntracked())
 	}
 
-	// 发现新版本
-	fetchLatestRelease = func() (string, string, error) { return "v9.9.0", "", nil }
+	// 发现新版本：托盘检查更新 = 打开独立弹窗并自动检查（R22 ③），提示保留为辅助反馈。
+	st.upd.LatestFn = func(context.Context, string, string) (*update.Release, error) {
+		return &update.Release{TagName: "v9.9.0"}, nil
+	}
 	st.checkUpdates()
 	waitMsg("发现新版本")
+	if p := st.updPhase.GetUntracked(); p != "found" {
+		t.Fatalf("弹窗状态机应为 found，实际 %q", p)
+	}
 
 	// 已是最新
-	fetchLatestRelease = func() (string, string, error) { return "v0.1.0", "", nil }
+	st.upd.LatestFn = func(context.Context, string, string) (*update.Release, error) {
+		return &update.Release{TagName: "v0.1.0"}, nil
+	}
 	st.checkUpdates()
 	waitMsg("当前已是最新版本")
+	if p := st.updPhase.GetUntracked(); p != "latest" {
+		t.Fatalf("弹窗状态机应为 latest，实际 %q", p)
+	}
 
 	// 检查失败
-	fetchLatestRelease = func() (string, string, error) { return "", "", errors.New("网络不可用") }
+	st.upd.LatestFn = func(context.Context, string, string) (*update.Release, error) {
+		return nil, errors.New("网络不可用")
+	}
 	st.checkUpdates()
 	waitMsg("检查更新失败")
+	if p := st.updPhase.GetUntracked(); p != "error" {
+		t.Fatalf("弹窗状态机应为 error，实际 %q", p)
+	}
+	if e := st.updErr.GetUntracked(); !strings.Contains(e, "网络不可用") {
+		t.Fatalf("错误原因应透出，实际 %q", e)
+	}
 }

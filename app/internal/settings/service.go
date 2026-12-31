@@ -35,6 +35,7 @@ func Defaults() map[string]any {
 		"theme": "system", "colorPick": true, "spectrum": "on", "motion": true, "zebra": true, "dockEnabled": true,
 		"defaultMode": "order", "autoPlay": false, "closeBehavior": "hide", "sleepAction": "pause",
 		"volume": 100, "buffer": 512, "gapless": true, "bitPerfect": true, "linuxStatusNotifier": true,
+		"updateSource": "github", "updateChannel": "stable", // R22 ①② 更新源/版本通道
 	}
 }
 

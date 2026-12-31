@@ -194,6 +194,7 @@ func settingsNav(st *state) core.Node {
 			item("navLibrary", "音乐库", lucide.Folder(), "library"),
 			item("navPlayback", "播放", lucide.Play(), "playback"),
 			item("navHotkeys", "快捷键", lucide.Keyboard(), "hotkeys"),
+			item("navAbout", "关于", lucide.Info(), "about"),
 		},
 	}
 }
@@ -219,6 +220,8 @@ func settingsBody(st *state) core.Node {
 							return settingsAudio(st)
 						case "hotkeys":
 							return settingsHotkeys(st)
+						case "about":
+							return settingsAbout(st)
 						default:
 							return settingsAppearance(st)
 						}
@@ -893,4 +896,59 @@ func settingsFoot(st *state, hide func()) core.Node {
 			},
 		},
 	}
+}
+
+// settingsAbout R21 关于组：应用卡片（图标/名称/当前版本/仓库钮）
+// + 更新源分段（R22 ①）+ 更新版本分段（R22 ②）+ 检查更新（R22 ③）。
+func settingsAbout(st *state) core.Node {
+	card := core.View{
+		TestID: "aboutCard",
+		Style: core.Style{
+			Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12,
+			Padding: core.All(12), CornerRadius: 8, Margin: core.Edges{Bottom: 10},
+			Background: core.RGB(cSurface), BorderWidth: 1, BorderColor: core.RGB(cBorder),
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{
+				Width: core.Pt(44), Height: core.Pt(44), FlexShrink: core.NoShrink, CornerRadius: 10, Overflow: core.Hidden,
+				Background: colAccentSoft(), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+			}, Children: []core.Node{
+				core.Image{TestID: "aboutIcon", Source: core.ImageSource{Data: appIconPNG}, ResizeMode: core.Cover,
+					Style: core.Style{Width: core.Pt(44), Height: core.Pt(44)}},
+			}},
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Direction: core.Column, Gap: 2}, Children: []core.Node{
+				core.Text{Content: "SwallowMusic", Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold, Color: core.RGB(cText1)}},
+				core.Text{TestID: "aboutVersion", ContentFunc: func() string { return "v" + currentAppVersion() },
+					Style: core.Style{FontSize: 11, Color: colText2(), LineHeight: 15}},
+			}},
+			base.Button{TestID: "btnRepo", OnPress: func(core.PressEvent) {
+				if st.scope != nil {
+					st.scope.OpenURL("https://github.com/"+updateRepo, nil)
+				}
+			}, Style: core.Style{
+				Width: core.Pt(26), Height: core.Pt(26), FlexShrink: core.NoShrink, CornerRadius: 6,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Hover: &core.Style{Background: core.RGB(cSurface2)},
+			}, Children: []core.Node{iconNode(lucide.ExternalLink(), 13, colText3())}},
+		},
+	}
+	return groupCol("关于",
+		card,
+		settingsRow("更新源", "GitHub 官网直连；或经 gh-proxy.com 镜像加速（R22 ①）", false,
+			microSeg("msegUpdateSource", []string{"官网", "gh-proxy 镜像"}, func() int {
+				if st.cfgString("updateSource", "github") == "ghproxy" {
+					return 1
+				}
+				return 0
+			}, func(i int) { st.saveSetting("updateSource", []string{"github", "ghproxy"}[i]) })),
+		settingsRow("更新版本", "稳定＝最新非预发布 Release；测试＝含 beta / rc 预发布（R22 ②）", false,
+			microSeg("msegUpdateChannel", []string{"稳定", "测试"}, func() int {
+				if st.cfgString("updateChannel", "stable") == "beta" {
+					return 1
+				}
+				return 0
+			}, func(i int) { st.saveSetting("updateChannel", []string{"stable", "beta"}[i]) })),
+		settingsRow("检查更新", "打开更新弹窗：检查 → 下载 → 安装并重启（R22 ③）", true,
+			setBtn("btnCheckUpdate", "检查更新", func() { st.showUpdate(true) })),
+	)
 }
