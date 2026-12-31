@@ -7,6 +7,7 @@
   [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](app/go.mod)
   [![NSGo](https://img.shields.io/badge/UI-NSGo%20v0.7.0-2f6fed)](https://github.com/nsgo-dev/nsgo)
   [![Platforms](https://img.shields.io/badge/Platform-macOS%20·%20Windows%20·%20Linux-lightgrey)](#-编译与运行)
+  [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
   [![Latest](https://img.shields.io/github/v/release/Qithking/Swallowmusic?include_prereleases&label=release)](https://github.com/Qithking/Swallowmusic/releases)
 </div>
 
@@ -129,9 +130,40 @@ go test ./... -count=1
 2. 提交前运行 `go vet ./...` 与 `go test ./... -count=1`，为新行为补回归测试。
 3. 提 Issue 时请附：系统版本、应用版本（关于页可见）、复现步骤、必现/偶现。
 
-## 📄 许可证
+## 📄 许可证与版权
 
-仓库当前未包含 `LICENSE` 文件，默认保留所有权利。如需开源授权，请先补充许可证文件后再对外声明。
+Copyright (C) 2026 Qithking
+
+本项目在 **GNU Affero General Public License v3.0**（SPDX：`AGPL-3.0-or-later`）下发布，完整条款见 [LICENSE](LICENSE)。
+
+```text
+SwallowMusic - a cross-platform local music player built with Go and NSGo.
+Copyright (C) 2026 Qithking
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU Affero General Public License for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/agpl-3.0.html>.
+```
+
+使用与再分发要点：
+
+| 场景 | 义务 |
+|---|---|
+| 内部自用、不分发 | 无额外义务 |
+| 分发二进制或修改版（含安装包） | 必须保留版权声明、附 LICENSE，并向接收方提供完整对应源码 |
+| 修改后通过网络提供服务（AGPL 特有条款） | 即使未分发二进制，也必须向使用者提供其使用的修改版源码 |
+| 闭源商用集成 | AGPL 的传染性使静态/动态链接的私有分发均受限，如需该模式请先与版权方协商另行授权 |
+
+第三方组件各自保留原许可证（NSGo、malgo/miniaudio、dhowden/tag、modernc.org/sqlite 等），其条款见 [app/go.mod](app/go.mod) 所列依赖的上游仓库。
 
 ## Acknowledgments
 
