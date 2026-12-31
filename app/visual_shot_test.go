@@ -39,6 +39,9 @@ func TestVisualShots(t *testing.T) {
 	// 设置窗（齿轮已改弹菜单，这里直接调 showSettings 打开）
 	set(func() { showSettings(st) })
 	save("settings", app.Surface("id:settings-root").CapturePNG())
+	// R23/R24 通用组（第 1 组）
+	set(func() { st.setGroup.Set("general") })
+	save("settings-general", app.Surface("id:settings-root").CapturePNG())
 	// 切到音乐库组
 	set(func() { st.setGroup.Set("library") })
 	save("settings-library", app.Surface("id:settings-root").CapturePNG())

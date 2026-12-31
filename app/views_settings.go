@@ -189,6 +189,7 @@ func settingsNav(st *state) core.Node {
 			Background: core.RGB(cPanel),
 		}, colHairline()),
 		Children: []core.Node{
+			item("navGeneral", "通用", lucide.SlidersHorizontal(), "general"), // R23（rev.9）：通用组置第 1 组（G1）
 			item("navAppearance", "外观", lucide.Palette(), "appearance"),
 			item("navAudio", "音频", lucide.Speaker(), "audio"),
 			item("navLibrary", "音乐库", lucide.Folder(), "library"),
@@ -212,6 +213,8 @@ func settingsBody(st *state) core.Node {
 				Children: []core.Node{
 					core.Dynamic(func(_ *core.Scope) core.Node {
 						switch st.setGroup.Get() {
+						case "general":
+							return settingsGeneral(st)
 						case "library":
 							return settingsLibrary(st)
 						case "playback":
@@ -237,6 +240,35 @@ func groupCol(title string, rows ...core.Node) core.Node {
 	return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: append([]core.Node{
 		core.Text{Content: title, Style: core.Style{FontSize: 10, FontWeight: core.FontWeightBold, LetterSpacing: 1.4, Color: colText3(), Margin: core.Edges{Top: 4, Bottom: 8}}},
 	}, rows...)}
+}
+
+// settingsGeneral 通用组（R23/R24，rev.9：导航第 1 组，G1 用户确认）。
+func settingsGeneral(st *state) core.Node {
+	return groupCol("通用",
+		settingsRow("开机启动", "系统登录后自动启动 SwallowMusic（R23；开关与系统登录项双向同步，macOS 仅安装版生效）", false,
+			toggleSwitch("swLaunchAtLogin", func() bool { return st.cfgBool("launchAtLogin", false) }, func() {
+				st.saveSetting("launchAtLogin", !st.cfgBool("launchAtLogin", false))
+				st.applyLaunchAtLogin() // 注册/注销系统登录项（R23 即时生效）
+			})),
+		settingsRow("托盘显示", "三选一，即时生效（R24）。当前播放歌曲＝「歌名 - 艺人名」循环滚动（macOS 菜单栏，最大 120px，未播放回退应用图标）；Windows/Linux 受系统托盘尺寸限制降级为音符图标 + 悬停提示完整歌名", true,
+			microSeg("msegTrayDisplay", []string{"应用图标", "当前播放歌曲", "系统音乐图标"},
+				func() int { return trayDisplayIdx(st.cfgString("trayDisplay", "app")) },
+				func(i int) {
+					st.saveSetting("trayDisplay", []string{"app", "song", "music"}[i])
+					st.applyTrayMode() // 重建托盘（R24 即时生效）
+				})),
+	)
+}
+
+// trayDisplayIdx 托盘显示设置 → 分段下标。
+func trayDisplayIdx(s string) int {
+	switch s {
+	case "song":
+		return 1
+	case "music":
+		return 2
+	}
+	return 0
 }
 
 // settingsAppearance 外观组（主题/取色/频谱/交替行/动效/支持磁吸）。
