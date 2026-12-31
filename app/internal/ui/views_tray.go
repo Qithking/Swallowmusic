@@ -8,13 +8,7 @@ import (
 )
 
 // trayIcon 画菜单栏图标（swallow_music_icon.svg 完整版彩色图标，用户 2026-12-29 指定）。
-// trayModel 是托盘渲染所需的状态子集（与 appmodel.TrayModel 同构）。
-type trayModel interface {
-	TrayText() *core.Signal[string]
-	TrayScroll() *core.Signal[float64]
-}
-
-func trayIcon(cx *core.Scope, st trayModel) core.Node {
+func trayIcon(cx *core.Scope, st appmodel.TrayModel) core.Node {
 	return core.View{
 		Style: core.Style{
 			Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
@@ -34,7 +28,7 @@ func trayIcon(cx *core.Scope, st trayModel) core.Node {
 }
 
 // trayShape R24：按解析形态分派托盘内容（app=应用图标 / music=单色音符 / song=滚动文本）。
-func trayShape(cx *core.Scope, st trayModel, kind string) core.Node {
+func trayShape(cx *core.Scope, st appmodel.TrayModel, kind string) core.Node {
 	switch kind {
 	case "song":
 		return traySongView(cx, st)
@@ -66,7 +60,7 @@ func trayMusicView(cx *core.Scope) core.Node {
 }
 
 // traySongView R24②：「歌名 - 艺人名」文本窗 ≤120px（V4-2）。循环滚动＝双份文本 + 32px 间隔整体左移，滚过一份宽度即首尾对齐无缝衔接；偏移由 trayScroll 信号驱动（app.go startTrayLoop），暂停/不超出时偏移恒 0＝静止。
-func traySongView(cx *core.Scope, st trayModel) core.Node {
+func traySongView(cx *core.Scope, st appmodel.TrayModel) core.Node {
 	text := func() core.Node {
 		return core.Text{
 			ContentFunc: func() string { return st.TrayText().Get() },

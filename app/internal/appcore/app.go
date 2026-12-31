@@ -9,11 +9,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/desktop"
 	"os"
 	"runtime"
 	"slices"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
+
 	"swallowmusic/internal/audio"
 	"swallowmusic/internal/hotkey"
 	"swallowmusic/internal/library"
@@ -24,7 +27,6 @@ import (
 	"swallowmusic/internal/theme"
 	"swallowmusic/internal/ui"
 	"swallowmusic/internal/update"
-	"time"
 )
 
 // App 是应用壳：托盘常驻 + 无边框主窗/歌词副窗/设置小窗 + mini 面板 + 全局快捷键 + Now Playing + 打开方式。
@@ -391,15 +393,6 @@ func cycleSpectrum(app *core.Scope, st *state) {
 		st.saveSetting("spectrum", next)
 	}
 	_ = app
-}
-
-// visibleFrame 取当前显示器可用区域；无显示信息时退回 1440×900 虚拟桌面。
-func visibleFrame(cx *core.Scope) core.Bounds {
-	vf := cx.Env().Display().VisibleFrame
-	if vf.Size.Width <= 0 || vf.Size.Height <= 0 {
-		return core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}}
-	}
-	return vf
 }
 
 // Run 是应用装配入口：初始化状态、构建界面壳并接入系统服务。

@@ -164,7 +164,7 @@ func Build(app *core.Scope, st Model) Shell {
 		Frame: frame(miniX, oy+8, appmodel.MiniW, appmodel.MiniH),
 	}, func(cx *core.Scope) core.Node { return miniView(cx, st) })
 
-	st.SetTrayView(func(cx *core.Scope, m appmodel.TrayModel, kind string) core.Node { return trayShape(cx, m, kind) })
+	st.SetTrayView(trayShape)
 	st.SetShowUpdate(func(auto bool) { showUpdate(st, auto) })
 	return Shell{Main: mainWin, Mini: miniWin, Lyric: lyricWin, List: listWin, Settings: settingsWin, UpdWin: updWin}
 }

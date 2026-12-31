@@ -36,14 +36,6 @@ const (
 	updateRepo      = appmodel.UpdateRepo
 )
 
-// 主题色兼容层：测试断言引用（运行时 accent 由 applyTokens 同步）。
-const cListSel = 0xDCE6F5
-
-var cAccent = uint32(0x2F9E8F)
-
-func colAccentSoft() core.Color   { return core.RGBA(cAccent, 0.22) }
-func colAccentSoft12() core.Color { return core.RGBA(cAccent, 0.12) }
-
 type fakeTrack = appmodel.FakeTrack
 
 var (

@@ -4,28 +4,14 @@ import (
 	"fmt"
 	"github.com/nsgo-dev/nsgo/core"
 	"os"
+	"swallowmusic/internal/appmodel"
 	"swallowmusic/internal/audio"
 	"swallowmusic/internal/storage"
 	"time"
 )
 
-// streamSink 是 UI 层用到的流播放能力集（*audio.StreamPlayer 实现）。headless 测试无 PCM 输出，用假流注入此接口测进度链路。
-type streamSink interface {
-	Play() error
-	Pause()
-	Seek(d time.Duration) error
-	Position() time.Duration
-	Ended() bool
-	SetVolume(v float32)
-	SetMuted(m bool)
-	SampleRate() int
-	Channels() int
-	BitDepth() int
-	SetGapless(bool)
-	SetNext(dec audio.Decoder, onAdvance func())
-	ClearNext()
-	Close()
-}
+// streamSink 是 UI 层用到的流播放能力集（*audio.StreamPlayer 实现）；与 appmodel.Stream 同构别名，测试注入假流。
+type streamSink = appmodel.Stream
 
 // openStream 建流式输出（测试可替换以注入假流验证设备切换/缓冲等参数）。
 var openStream = func(cx *core.Scope, dec audio.Decoder, opts audio.StreamOptions) (streamSink, error) {

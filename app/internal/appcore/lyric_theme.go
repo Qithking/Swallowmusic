@@ -111,9 +111,6 @@ func (st *state) pickCover(data []byte, key string) {
 // applyTokens 热替换运行时 accent 并通知窗口重建（只在主线程调用）。
 func (st *state) applyTokens(tok theme.ColorTokens) {
 	st.tokens = tok
-	if tok.Accent != 0 {
-		cAccent = tok.Accent
-	}
 	if st.palette != nil {
 		st.palette.Set(tok)
 	}

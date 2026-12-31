@@ -56,4 +56,7 @@ const (
 	TrayScrollSpeed = 24.0             // px/s（原型 marquee 同速）
 )
 
+// ColListSel 列表选中行底色（与原型 #DCE6F5 对齐；ui 渲染与 appcore 测试断言共用同一来源）。
+const ColListSel = 0xDCE6F5
+
 const UpdateRepo = "Qithking/Swallowmusic"

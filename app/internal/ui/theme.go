@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/nsgo-dev/nsgo/core"
 
+	"swallowmusic/internal/appmodel"
 	"swallowmusic/internal/theme"
 )
 
@@ -21,7 +22,7 @@ const (
 	cListBg        = 0xFBFCFE
 	cListAlt       = 0xF4F6FA
 	cListHover     = 0xE9EEF6
-	cListSel       = 0xDCE6F5
+	cListSel       = appmodel.ColListSel
 	cLqBg          = 0xEDF2FA
 	cLqText        = 0x243248
 	cStateOk       = 0x2F9E5F
@@ -57,6 +58,7 @@ func colLqHairline() core.Color   { return core.RGBA(0x0F172A, 0.08) }
 func colAccentSoft() core.Color   { return core.RGBA(cAccent, 0.22) }
 func colAccentSoft12() core.Color { return core.RGBA(cAccent, 0.12) }
 func colFocus() core.Color        { return core.RGBA(cAccent, 0.55) }
+
 // bottomDivider 给样式加底边 1px 发丝线（CSS border-bottom）。
 func bottomDivider(s core.Style, c core.Color) core.Style {
 	s.Borders = core.Edges{Bottom: 1}

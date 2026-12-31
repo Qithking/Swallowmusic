@@ -1,4 +1,5 @@
-// Model 是 ui 包对 appcore 状态/服务的只读视图契约；由 appcore.state 实现。
+// Model 是 ui 包对 appcore 的状态读取 + 交互动作契约（构建界面与响应用户操作所需的最小面）；
+// 由 appcore.state 实现，使 ui 不依赖 appcore 的具体类型。
 package ui
 
 import (
